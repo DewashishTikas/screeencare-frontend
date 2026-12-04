@@ -2,12 +2,14 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useAuth } from '../../_context/AuthContext'
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKENDURL || 'http://localhost:4000'
 
 export default function TechnicianProfilePage() {
-  const { user, loading: authLoading, checkAuth } = useAuth()
+  const router = useRouter()
+  const { user, loading: authLoading, checkAuth, logout } = useAuth()
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [email, setEmail] = useState('')
@@ -216,6 +218,22 @@ export default function TechnicianProfilePage() {
                 {saving ? 'Saving...' : 'Save Contact Number'}
               </button>
             </form>
+
+            <button
+              type="button"
+              onClick={async () => {
+                await logout()
+                router.push('/login?next=/technician')
+              }}
+              className="w-full py-3 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 font-bold text-sm cursor-pointer flex items-center justify-center gap-2 transition-colors"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                <polyline points="16 17 21 12 16 7" />
+                <line x1="21" y1="12" x2="9" y2="12" />
+              </svg>
+              <span>Sign Out</span>
+            </button>
           </>
         )}
       </main>

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useAuth } from '../_context/AuthContext'
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKENDURL || 'http://localhost:4000'
@@ -15,7 +16,8 @@ const STATUS_BADGE = {
 }
 
 export default function TechnicianDashboard() {
-  const { user, loading: authLoading } = useAuth()
+  const router = useRouter()
+  const { user, loading: authLoading, logout } = useAuth()
   const [onDuty, setOnDuty] = useState(true)
   const [activeTab, setActiveTab] = useState('assigned') // 'assigned' | 'inProgress' | 'completed'
   const [navTab, setNavTab] = useState('jobs') // 'jobs' | 'earnings'
@@ -155,27 +157,46 @@ export default function TechnicianDashboard() {
           </div>
         </div>
 
-        {/* On Duty / Off Duty Switch */}
-        <button
-          type="button"
-          role="switch"
-          aria-checked={onDuty}
-          onClick={toggleDuty}
-          className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold border cursor-pointer transition-colors ${
-            onDuty
-              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-              : 'bg-gray-100 text-gray-600 border-gray-200'
-          }`}
-        >
-          <span>{onDuty ? 'On Duty' : 'Off Duty'}</span>
-          <span
-            className={`w-8 h-4.5 rounded-full p-0.5 flex items-center transition-colors ${
-              onDuty ? 'bg-emerald-500 justify-end' : 'bg-gray-400 justify-start'
+        <div className="flex items-center gap-2">
+          {/* On Duty / Off Duty Switch */}
+          <button
+            type="button"
+            role="switch"
+            aria-checked={onDuty}
+            onClick={toggleDuty}
+            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold border cursor-pointer transition-colors ${
+              onDuty
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : 'bg-gray-100 text-gray-600 border-gray-200'
             }`}
           >
-            <span className="w-3.5 h-3.5 rounded-full bg-white shadow-xs" />
-          </span>
-        </button>
+            <span>{onDuty ? 'On Duty' : 'Off Duty'}</span>
+            <span
+              className={`w-8 h-4.5 rounded-full p-0.5 flex items-center transition-colors ${
+                onDuty ? 'bg-emerald-500 justify-end' : 'bg-gray-400 justify-start'
+              }`}
+            >
+              <span className="w-3.5 h-3.5 rounded-full bg-white shadow-xs" />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={async () => {
+              await logout()
+              router.push('/login?next=/technician')
+            }}
+            title="Sign Out"
+            aria-label="Sign Out"
+            className="inline-flex items-center justify-center w-8 h-8 rounded-full border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 cursor-pointer transition-colors"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+              <polyline points="16 17 21 12 16 7" />
+              <line x1="21" y1="12" x2="9" y2="12" />
+            </svg>
+          </button>
+        </div>
       </header>
 
       {navTab === 'jobs' ? (

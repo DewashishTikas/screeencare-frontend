@@ -52,7 +52,14 @@ export function AuthProvider({ children }) {
       })
     } catch (e) {
       console.error('Logout error:', e)
-    } 
+    } finally {
+      setUser(null)
+      try {
+        const channel = new BroadcastChannel('Apexguard_auth')
+        channel.postMessage({ type: 'AUTH_LOGOUT' })
+        channel.close()
+      } catch {}
+    }
   }, [])
 
   useEffect(() => {
