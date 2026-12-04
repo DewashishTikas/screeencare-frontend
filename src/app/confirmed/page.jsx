@@ -1,13 +1,25 @@
 'use client'
 
-import { Suspense, useSyncExternalStore } from 'react'
+import { Suspense, useEffect, useRef, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { useCart } from '../_context/CartContext'
 
 function ConfirmedOrderContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const queryOrderNumber = searchParams?.get('orderNumber')
+  const clearCartType = searchParams?.get('clearCartType')
+  const { clearCart, refreshCart } = useCart()
+  const hasClearedCartRef = useRef(false)
+
+  useEffect(() => {
+    if (hasClearedCartRef.current) return
+    if (clearCartType === 'consumer' || clearCartType === 'business') {
+      hasClearedCartRef.current = true
+      clearCart(clearCartType).catch(() => refreshCart(clearCartType))
+    }
+  }, [clearCartType, clearCart, refreshCart])
 
   const savedBookingRaw = useSyncExternalStore(
     () => () => {},

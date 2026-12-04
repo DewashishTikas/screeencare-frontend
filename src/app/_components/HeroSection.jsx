@@ -61,6 +61,12 @@ export default function HeroSection() {
     return () => clearInterval(timer)
   }, [])
 
+  useEffect(() => {
+    if (!toastMessage) return
+    const timer = setTimeout(() => setToastMessage(null), 5000)
+    return () => clearTimeout(timer)
+  }, [toastMessage])
+
   const handleIndividualClick = async () => {
     try {
       setIsCheckingAuth(true)
@@ -75,15 +81,6 @@ export default function HeroSection() {
 
       if (res.ok) {
         const userData = await res.json()
-        if (userData?.hasBusinessAccount) {
-          setToastTitle('Business Account Only')
-          setToastMessage('Business and Individual accounts are separate. Please prepare your Business plan first or sign in with an Individual account.')
-          setTimeout(() => {
-            setToastMessage(null)
-            router.push('/business')
-          }, 2200)
-          return
-        }
         if (userData && (userData.email || userData.name || userData.role)) {
           // User is authenticated -> show booking section step 1 for individual
           if (typeof window !== 'undefined') {

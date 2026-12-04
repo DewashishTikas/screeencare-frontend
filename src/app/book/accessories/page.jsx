@@ -94,47 +94,32 @@ function AccessoriesPageContent() {
 
   if (loading) {
     return (
-      <div className="min-h-[70vh] flex flex-col items-center justify-center p-6 text-center font-sans">
-        <div className="w-10 h-10 border-3 border-blue-200 border-t-[#4361EE] rounded-full animate-spin mb-4" />
-        <p className="text-sm font-medium text-gray-600">Loading accessories...</p>
+      <div className="max-w-[1050px] mx-auto px-6 py-12 space-y-6 font-sans">
+        <div className="h-8 w-64 rounded-xl bg-gray-200 animate-pulse" />
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {[1, 2, 3, 4].map((n) => (
+            <div
+              key={n}
+              className="bg-white rounded-3xl border border-gray-200 p-6 shadow-xs animate-pulse space-y-4"
+            >
+              <div className="flex gap-4">
+                <div className="w-24 h-24 rounded-2xl bg-gray-200 shrink-0" />
+                <div className="flex-1 space-y-2.5">
+                  <div className="h-5 w-3/4 rounded bg-gray-200" />
+                  <div className="h-3.5 w-1/2 rounded bg-gray-100" />
+                  <div className="h-4 w-1/3 rounded bg-gray-200" />
+                </div>
+              </div>
+              <div className="h-10 w-full rounded-xl bg-gray-100" />
+            </div>
+          ))}
+        </div>
       </div>
     )
   }
 
   if (!user) {
     return null
-  }
-
-  if (user.hasBusinessAccount) {
-    return (
-      <div className="min-h-[70vh] flex items-center justify-center p-6 font-sans bg-[#f8f9fb]">
-        <div className="max-w-md w-full bg-white rounded-3xl border border-amber-200 p-8 text-center shadow-sm space-y-4">
-          <div className="w-14 h-14 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto text-2xl font-bold">
-            🏢
-          </div>
-          <h1 className="text-xl font-extrabold text-gray-900 m-0">
-            Business Account Detected
-          </h1>
-          <p className="text-sm text-gray-600 leading-relaxed m-0">
-            Business and Individual accounts are separate. You have already registered a Business Account, so please prepare your Business plan first or sign in with a separate Individual account.
-          </p>
-          <div className="space-y-2.5">
-            <Link
-              href="/business"
-              className="inline-block w-full py-3 px-6 rounded-xl bg-[#4361EE] hover:bg-[#3451de] text-white text-sm font-bold no-underline"
-            >
-              Prepare Business Plan →
-            </Link>
-            <Link
-              href="/login?redirect=/book"
-              className="inline-block w-full py-2.5 px-6 rounded-xl border border-gray-300 text-gray-700 hover:bg-gray-50 text-xs font-bold no-underline"
-            >
-              Sign In with Individual Account
-            </Link>
-          </div>
-        </div>
-      </div>
-    )
   }
 
   return (

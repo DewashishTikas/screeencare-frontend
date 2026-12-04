@@ -213,8 +213,10 @@ export default function OffersPage() {
         </div>
 
         {loading ? (
-          <div className="flex items-center justify-center py-20">
-            <div className="w-10 h-10 rounded-full border-4 border-[#4361EE] border-t-transparent animate-spin" />
+          <div className="flex items-center justify-center gap-4 py-10">
+            <div className="hidden sm:block w-44 h-60 rounded-2xl bg-gray-200 animate-pulse" />
+            <div className="w-60 h-80 sm:w-72 sm:h-96 rounded-2xl bg-gray-200 animate-pulse" />
+            <div className="hidden sm:block w-44 h-60 rounded-2xl bg-gray-200 animate-pulse" />
           </div>
         ) : !isOfferOn || stickers.length === 0 ? (
           <div className="max-w-md mx-auto bg-white rounded-3xl border border-gray-200 p-8 text-center shadow-sm space-y-4">

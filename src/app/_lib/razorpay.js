@@ -43,29 +43,42 @@ export async function openRazorpayCheckout({
   currency = 'INR',
   razorpayOrderId,
   orderNumber,
+  name = 'Apexguard',
   description = 'Apexguard ScreenCare Order',
+  image = '/logo.webp',
   customer = {},
+  notes = {},
+  themeColor = '#4361EE',
 }) {
   const loaded = await loadRazorpayScript()
   if (!loaded || typeof window.Razorpay !== 'function') {
     throw new Error('Failed to load Razorpay Checkout SDK. Please check your internet connection.')
   }
 
+  const fullDescription = orderNumber
+    ? `${description} (${orderNumber})`.slice(0, 250)
+    : String(description).slice(0, 250)
+
   return new Promise((resolve, reject) => {
     const rzp = new window.Razorpay({
       key: keyId,
       amount,
       currency,
-      name: 'Apexguard',
-      description: `${description} (${orderNumber})`,
+      name,
+      description: fullDescription,
+      image,
       order_id: razorpayOrderId,
       prefill: {
         name: customer.name || '',
         email: customer.email || '',
         contact: customer.phone || '',
       },
+      notes: {
+        ...(orderNumber ? { orderNumber } : {}),
+        ...notes,
+      },
       theme: {
-        color: '#4361EE',
+        color: themeColor,
       },
       handler: (response) => {
         resolve(response)

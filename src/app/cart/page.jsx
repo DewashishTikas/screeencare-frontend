@@ -30,6 +30,7 @@ function CartPageContent() {
   const [customerType, setCustomerType] = useState('consumer') // 'consumer' | 'business'
   const [businessProfile, setBusinessProfile] = useState(null)
   const [isOfferOn, setIsOfferOn] = useState(false)
+  const [showStickerWarningModal, setShowStickerWarningModal] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -206,6 +207,16 @@ function CartPageContent() {
   const [copiedId, setCopiedId] = useState(false)
 
   useEffect(() => {
+    const handleCartNavClick = () => {
+      setStep(1)
+      setConfirmedOrder(null)
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    }
+    window.addEventListener('screencare:cart-nav-click', handleCartNavClick)
+    return () => window.removeEventListener('screencare:cart-nav-click', handleCartNavClick)
+  }, [])
+
+  useEffect(() => {
     if (!authLoading && !user) {
       router.replace('/login?redirect=/cart')
     }
@@ -273,6 +284,10 @@ function CartPageContent() {
   const handleGoToStep2 = () => {
     setErrorMsg('')
     if (items.length === 0) return
+    if (customerType !== 'business' && isOfferOn && hasQualifyingCartItem && !freeSticker?.stickerId) {
+      setShowStickerWarningModal(true)
+      return
+    }
     setStep(2)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -377,14 +392,32 @@ function CartPageContent() {
         }
         createdOrderData = createJson.data
 
+        const orderItemsForDesc = createdOrderData.items || items
+        const itemsSummary = orderItemsForDesc
+          .map((it) => `${it.productNameSnapshot || it.name} × ${it.quantity}`)
+          .join(', ')
+        const stickerSuffix =
+          !isBiz && freeSticker?.stickerId ? ` + Free Sticker: ${freeSticker.name}` : ''
+        const dynamicDescription = `${itemsSummary}${stickerSuffix}`.slice(0, 210) || `Apexguard Order (${itemCount} items)`
+
         const rzpResponse = await openRazorpayCheckout({
           keyId: createdOrderData.keyId,
           amount: createdOrderData.amount,
           currency: createdOrderData.currency || 'INR',
           razorpayOrderId: createdOrderData.razorpayOrderId,
           orderNumber: createdOrderData.orderNumber,
-          description: `Apexguard Order (${itemCount} items)`,
-          customer: createdOrderData.customer || {},
+          name: isBiz && resolvedBizName ? `Apexguard • ${resolvedBizName}` : 'Apexguard',
+          description: dynamicDescription,
+          customer: {
+            name: createdOrderData.customer?.name || resolvedAddress?.name || user?.name || '',
+            email: createdOrderData.customer?.email || user?.email || '',
+            phone: createdOrderData.customer?.phone || resolvedAddress?.phone || user?.phone || '',
+          },
+          notes: {
+            customerType,
+            city: resolvedAddress?.city || '',
+            schedule: `${selectedDate?.full || ''} ${selectedSlot?.time || ''}`.trim(),
+          },
         })
 
         const verifyRes = await fetch(`${BACKEND_URL}/payments/verify`, {
@@ -403,7 +436,6 @@ function CartPageContent() {
           throw new Error(verifyJson.error || 'Payment verification failed')
         }
 
-        await refreshCart()
         const confirmedData = {
           orderNumber: createdOrderData.orderNumber,
           orderId: createdOrderData.orderId,
@@ -433,7 +465,10 @@ function CartPageContent() {
           )
         } catch {}
         setConfirmedOrder(confirmedData)
-        router.push(`/confirmed?orderNumber=${encodeURIComponent(confirmedData.orderNumber)}`)
+        // Redirect to confirmed page first; confirmed page will clear the cart on mount
+        router.push(
+          `/confirmed?orderNumber=${encodeURIComponent(confirmedData.orderNumber)}&clearCartType=${encodeURIComponent(customerType)}`
+        )
         return
       } else {
         const orderRes = await fetch(`${BACKEND_URL}/orders`, {
@@ -480,7 +515,6 @@ function CartPageContent() {
         if (!orderRes.ok) {
           throw new Error(orderJson.error || 'Failed to place booking order')
         }
-        await clearCart()
         const confirmedData = {
           orderNumber: orderJson.data?.orderNumber || `SC-${Date.now().toString().slice(-6)}`,
           orderId: orderJson.data?._id,
@@ -509,7 +543,10 @@ function CartPageContent() {
           )
         } catch {}
         setConfirmedOrder(confirmedData)
-        router.push(`/confirmed?orderNumber=${encodeURIComponent(confirmedData.orderNumber)}`)
+        // Redirect to confirmed page first; confirmed page will clear the cart on mount
+        router.push(
+          `/confirmed?orderNumber=${encodeURIComponent(confirmedData.orderNumber)}&clearCartType=${encodeURIComponent(customerType)}`
+        )
         return
       }
       window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -704,8 +741,28 @@ function CartPageContent() {
               </div>
 
               {cartLoading && items.length === 0 ? (
-                <div className="bg-white rounded-3xl border border-gray-200 p-12 text-center text-gray-400">
-                  Loading your cart...
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                  <div className="lg:col-span-2 space-y-4">
+                    {[1, 2].map((n) => (
+                      <div
+                        key={n}
+                        className="bg-white rounded-3xl border border-gray-200 p-5 flex gap-5 animate-pulse"
+                      >
+                        <div className="w-24 h-24 rounded-2xl bg-gray-200 shrink-0" />
+                        <div className="flex-1 space-y-3">
+                          <div className="h-5 w-2/3 rounded bg-gray-200" />
+                          <div className="h-3.5 w-1/3 rounded bg-gray-100" />
+                          <div className="h-8 w-36 rounded-xl bg-gray-200" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="bg-white rounded-3xl border border-gray-200 p-6 h-56 animate-pulse space-y-4">
+                    <div className="h-5 w-1/2 rounded bg-gray-200" />
+                    <div className="h-4 w-full rounded bg-gray-100" />
+                    <div className="h-4 w-full rounded bg-gray-100" />
+                    <div className="h-11 w-full rounded-2xl bg-gray-200" />
+                  </div>
                 </div>
               ) : items.length === 0 ? (
                 <div className="bg-white rounded-3xl border border-gray-200 p-12 text-center space-y-4">
@@ -1674,6 +1731,52 @@ function CartPageContent() {
           )}
         </AnimatePresence>
       </div>
+
+      {/* Individual Free Sticker Warning Modal before Continue to Address */}
+      {showStickerWarningModal && (
+        <div
+          className="fixed inset-0 z-[100] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl border border-gray-100 space-y-4 text-center">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center text-3xl">
+              ⚠️
+            </div>
+            <div className="space-y-1.5">
+              <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-purple-700 bg-purple-50 border border-purple-200 px-3 py-0.5 rounded-full">
+                Individual Offer Reminder
+              </span>
+              <h3 className="text-lg font-extrabold text-gray-900 m-0">
+                You haven&apos;t chosen your Free Sticker!
+              </h3>
+              <p className="text-xs sm:text-sm text-gray-600 m-0">
+                Your Individual order qualifies for 1 free phone sticker from our Top-10 Offer. Would you like to pick one before continuing to address?
+              </p>
+            </div>
+            <div className="flex flex-col gap-2.5 pt-2">
+              <Link
+                href="/offers"
+                onClick={() => setShowStickerWarningModal(false)}
+                className="w-full py-3 px-5 rounded-xl bg-[#4361EE] hover:bg-[#3451de] text-white text-sm font-bold no-underline transition-colors shadow-xs"
+              >
+                Select Free Sticker →
+              </Link>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowStickerWarningModal(false)
+                  setStep(2)
+                  window.scrollTo({ top: 0, behavior: 'smooth' })
+                }}
+                className="w-full py-2.5 px-4 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-xs font-semibold cursor-pointer"
+              >
+                Continue Without Sticker
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

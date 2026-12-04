@@ -626,10 +626,10 @@ function TrackInstallationContent({ bookingDetails = {} }) {
 
       {/* ── Invoice & Print Modal / Printable Sheet ── */}
       {invoiceModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto print:static print:bg-white print:p-0 print:block">
-          <div className="bg-white rounded-2xl max-w-[760px] w-full p-6 sm:p-8 shadow-2xl space-y-6 print:shadow-none print:rounded-none print:max-w-full print:p-4">
+        <div className="fixed inset-0 z-[100] bg-black/50 backdrop-blur-xs flex items-start sm:items-center justify-center pt-20 pb-8 px-4 overflow-y-auto print:static print:bg-white print:p-0 print:block">
+          <div className="bg-white rounded-2xl max-w-[760px] w-full max-h-[85vh] overflow-y-auto p-6 sm:p-8 shadow-2xl space-y-6 print:max-h-none print:overflow-visible print:shadow-none print:rounded-none print:max-w-full print:p-4">
             {/* Modal Action Bar (hidden when printing) */}
-            <div className="flex items-center justify-between border-b border-gray-200 pb-4 print:hidden">
+            <div className="sticky top-0 bg-white z-10 flex items-center justify-between border-b border-gray-200 pb-4 print:hidden">
               <h2 className="text-base font-extrabold text-gray-900 m-0">Tax Invoice</h2>
               <div className="flex items-center gap-2">
                 <button

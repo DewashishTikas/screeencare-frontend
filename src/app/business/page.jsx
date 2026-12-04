@@ -10,12 +10,6 @@ import Step2Protector from '../_components/Step2Protector'
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKENDURL || 'http://localhost:4000'
 
-const BUSINESS_STEPS = [
-  { id: 1, label: 'Business Info' },
-  { id: 2, label: 'Phone Model' },
-  { id: 3, label: 'Protectors & Cart' },
-]
-
 function BusinessFlowContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -152,94 +146,8 @@ function BusinessFlowContent() {
     } catch {}
   }
 
-  const progressPercent = (currentStep / BUSINESS_STEPS.length) * 100
-
-  if (user?.hasIndividualAccount && !user?.hasBusinessAccount) {
-    return (
-      <div className="min-h-[70vh] flex items-center justify-center p-6 font-sans bg-[#f8f9fb]">
-        <div className="max-w-md w-full bg-white rounded-3xl border border-amber-200 p-8 text-center shadow-sm space-y-4">
-          <div className="w-14 h-14 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto text-2xl font-bold">
-            👤
-          </div>
-          <h1 className="text-xl font-extrabold text-gray-900 m-0">
-            Individual Account Detected
-          </h1>
-          <p className="text-sm text-gray-600 leading-relaxed m-0">
-            Business and Individual accounts are separate. Please sign in or create a separate Business account to prepare a Business plan.
-          </p>
-          <div className="space-y-2.5">
-            <Link
-              href="/login?redirect=/business"
-              className="inline-block w-full py-3 px-6 rounded-xl bg-[#4361EE] hover:bg-[#3451de] text-white text-sm font-bold no-underline"
-            >
-              Sign In with Business Account →
-            </Link>
-            <Link
-              href="/book"
-              className="inline-block w-full py-2.5 px-6 rounded-xl border border-gray-300 text-gray-700 hover:bg-gray-50 text-xs font-bold no-underline"
-            >
-              Continue Individual Booking
-            </Link>
-          </div>
-        </div>
-      </div>
-    )
-  }
-
   return (
     <div className="min-h-screen bg-[#f8f9fb] pb-24 font-sans">
-      {/* Step Header */}
-      <div className="bg-white border-b border-gray-200">
-        <div className="max-w-[1140px] mx-auto px-6 py-3 flex items-center justify-between text-sm">
-          <div>
-            {currentStep > 1 ? (
-              <button
-                type="button"
-                onClick={() => goToStep(currentStep - 1)}
-                className="text-gray-600 hover:text-gray-900 font-semibold bg-transparent border-none cursor-pointer p-0"
-              >
-                ← Back
-              </button>
-            ) : (
-              <span className="font-bold text-[#4361EE]">Business Bulk Order</span>
-            )}
-          </div>
-
-          <div className="hidden sm:flex items-center gap-6">
-            {BUSINESS_STEPS.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => {
-                  if (s.id === 1 || (s.id === 2 && businessProfile.shopName) || (s.id === 3 && selectedPhone)) {
-                    goToStep(s.id)
-                  }
-                }}
-                className={`text-xs font-bold bg-transparent border-none cursor-pointer ${
-                  currentStep === s.id
-                    ? 'text-[#4361EE]'
-                    : currentStep > s.id
-                    ? 'text-emerald-600'
-                    : 'text-gray-400'
-                }`}
-              >
-                {s.id}. {s.label}
-              </button>
-            ))}
-          </div>
-
-          <span className="text-xs font-semibold text-gray-500">
-            Step {currentStep} of {BUSINESS_STEPS.length}
-          </span>
-        </div>
-        <div className="w-full h-1 bg-gray-100">
-          <div
-            className="h-full bg-[#4361EE] transition-all duration-300"
-            style={{ width: `${progressPercent}%` }}
-          />
-        </div>
-      </div>
-
       <div className="max-w-[1140px] mx-auto px-4 sm:px-6 pt-8">
         <AnimatePresence mode="wait">
           {/* ── STEP 1: BUSINESS BASIC INFORMATION ── */}

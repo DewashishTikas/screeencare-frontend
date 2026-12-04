@@ -90,38 +90,6 @@ function BookModelContent() {
     )
   }
 
-  if (user.hasBusinessAccount) {
-    return (
-      <div className="min-h-[70vh] flex items-center justify-center p-6 font-sans bg-[#f8f9fb]">
-        <div className="max-w-md w-full bg-white rounded-3xl border border-amber-200 p-8 text-center shadow-sm space-y-4">
-          <div className="w-14 h-14 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto text-2xl font-bold">
-            🏢
-          </div>
-          <h1 className="text-xl font-extrabold text-gray-900 m-0">
-            Business Account Detected
-          </h1>
-          <p className="text-sm text-gray-600 leading-relaxed m-0">
-            Business and Individual accounts are separate. You have already registered a Business Account, so please prepare your Business plan first or sign in with a separate Individual account.
-          </p>
-          <div className="space-y-2.5">
-            <Link
-              href="/business"
-              className="inline-block w-full py-3 px-6 rounded-xl bg-[#4361EE] hover:bg-[#3451de] text-white text-sm font-bold no-underline"
-            >
-              Prepare Business Plan →
-            </Link>
-            <Link
-              href="/login?redirect=/book"
-              className="inline-block w-full py-2.5 px-6 rounded-xl border border-gray-300 text-gray-700 hover:bg-gray-50 text-xs font-bold no-underline"
-            >
-              Sign In with Individual Account
-            </Link>
-          </div>
-        </div>
-      </div>
-    )
-  }
-
   return (
     <div className="min-h-screen bg-[#f8f9fb] py-6">
       <Step1Model

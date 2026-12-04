@@ -473,11 +473,19 @@ export default function Step1Model({
         </div>
       </div>
 
-      {/* ── Initial Loading Spinner ── */}
+      {/* ── Shimmer Loading Skeleton ── */}
       {loading && (
-        <div className="flex flex-col items-center justify-center py-20 bg-white rounded-2xl border border-gray-100 shadow-xs mb-6">
-          <div className="w-9 h-9 border-3 border-[#4361EE] border-t-transparent rounded-full animate-spin mb-3" />
-          <p className="text-sm text-gray-500 font-medium">Loading supported models from backend...</p>
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4 mb-6">
+          {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+            <div
+              key={n}
+              className="bg-white rounded-2xl border border-gray-100 p-4 shadow-xs animate-pulse space-y-3"
+            >
+              <div className="w-full h-28 rounded-xl bg-gray-200" />
+              <div className="h-3.5 w-3/4 rounded bg-gray-200" />
+              <div className="h-3 w-1/2 rounded bg-gray-100" />
+            </div>
+          ))}
         </div>
       )}
 

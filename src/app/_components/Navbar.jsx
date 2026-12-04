@@ -53,6 +53,12 @@ export default function Navbar() {
     }
   }
 
+  const handleCartNavClick = () => {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('screencare:cart-nav-click'))
+    }
+  }
+
   // Get user initials for avatar
   const getInitials = (name) => {
     if (!name) return 'U'
@@ -67,24 +73,24 @@ export default function Navbar() {
 
   return (
     <nav className="w-full bg-white/95 backdrop-blur-md border-b border-gray-200 shadow-[0_1px_3px_rgba(0,0,0,0.03)] font-sans">
-      <div className="max-w-[1200px] mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2">
+      <div className="max-w-[1200px] mx-auto px-2.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-1.5 sm:gap-2">
         {/* Brand */}
         <Link
           href="/"
-          className="flex items-center gap-1.5 sm:gap-2.5 bg-transparent border-none cursor-pointer p-0 text-left no-underline shrink-0"
+          className="flex items-center gap-1 sm:gap-2.5 bg-transparent border-none cursor-pointer p-0 text-left no-underline shrink-0"
         >
           <Image
             src="/logo.webp"
             alt="Apexguard"
             width={60}
             height={60}
-            className="shrink-0 w-9 sm:w-[60px] h-auto"
+            className="shrink-0 w-7 sm:w-[60px] h-auto"
           />
-          <span className="text-sm sm:text-lg font-bold text-gray-900 tracking-tight whitespace-nowrap">Apexguard</span>
+          <span className="text-xs sm:text-lg font-bold text-gray-900 tracking-tight whitespace-nowrap">Apexguard</span>
         </Link>
 
         {/* Nav Links */}
-        <ul className="hidden md:flex list-none m-0 p-0 items-center gap-8">
+        <ul className="hidden lg:flex list-none m-0 p-0 items-center gap-8">
           <li>
             <button
               type="button"
@@ -122,22 +128,23 @@ export default function Navbar() {
         </ul>
 
         {/* Actions (Sign in or Profile & Order Track) */}
-        <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-4 shrink-0">
           {mounted && !loading && user ? (
             <>
               {/* Cart Icon & Badge */}
               <Link
                 href="/cart"
-                className="relative inline-flex items-center justify-center w-10 h-10 rounded-full border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 transition-colors no-underline"
+                onClick={handleCartNavClick}
+                className="relative hidden md:inline-flex items-center justify-center w-8 h-8 sm:w-10 sm:h-10 rounded-full border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 transition-colors no-underline shrink-0"
                 aria-label="Shopping cart"
               >
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <svg width="16" height="16" className="sm:w-[18px] sm:h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <circle cx="9" cy="21" r="1" />
                   <circle cx="20" cy="21" r="1" />
                   <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
                 </svg>
                 {itemCount > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#4361EE] text-white text-[10px] font-bold flex items-center justify-center">
+                  <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] sm:min-w-[18px] sm:h-[18px] px-1 rounded-full bg-[#4361EE] text-white text-[9px] sm:text-[10px] font-bold flex items-center justify-center">
                     {itemCount}
                   </span>
                 )}
@@ -147,7 +154,7 @@ export default function Navbar() {
               <Link
                 href="/#book-installation"
                 onClick={handleBookInstallationClick}
-                className="inline-flex items-center px-3 sm:px-5 py-1.5 sm:py-2.5 bg-[#4361EE] text-white rounded-3xl text-xs sm:text-sm font-medium hover:bg-[#3451de] hover:-translate-y-0.5 transition-all shadow-[0_2px_8px_rgba(67,97,238,0.25)] border-none cursor-pointer no-underline whitespace-nowrap"
+                className="inline-flex items-center px-2.5 sm:px-5 py-1.5 sm:py-2.5 bg-[#4361EE] text-white rounded-3xl text-[11px] sm:text-sm font-medium hover:bg-[#3451de] hover:-translate-y-0.5 transition-all shadow-[0_2px_8px_rgba(67,97,238,0.25)] border-none cursor-pointer no-underline whitespace-nowrap"
               >
                 Book installation
               </Link>
@@ -258,19 +265,19 @@ export default function Navbar() {
               <Link
                 href="/#book-installation"
                 onClick={handleBookInstallationClick}
-                className="inline-flex items-center px-3 sm:px-5 py-1.5 sm:py-2.5 bg-[#4361EE] text-white rounded-3xl text-xs sm:text-sm font-medium hover:bg-[#3451de] hover:-translate-y-0.5 transition-all shadow-[0_2px_8px_rgba(67,97,238,0.25)] border-none cursor-pointer no-underline whitespace-nowrap"
+                className="inline-flex items-center px-2.5 sm:px-5 py-1.5 sm:py-2.5 bg-[#4361EE] text-white rounded-3xl text-[11px] sm:text-sm font-medium hover:bg-[#3451de] hover:-translate-y-0.5 transition-all shadow-[0_2px_8px_rgba(67,97,238,0.25)] border-none cursor-pointer no-underline whitespace-nowrap"
               >
                 Book installation
               </Link>
             </>
           )}
 
-          {/* Mobile Menu Hamburger Button */}
+          {/* Mobile / Tablet Menu Hamburger Button */}
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
             aria-label="Open navigation menu"
-            className="md:hidden inline-flex items-center justify-center w-9 h-9 rounded-lg border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 cursor-pointer"
+            className="lg:hidden inline-flex items-center justify-center w-8 h-8 rounded-lg border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 cursor-pointer shrink-0"
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <line x1="3" y1="6" x2="21" y2="6" />
@@ -281,10 +288,10 @@ export default function Navbar() {
         </div>
       </div>
 
-      {/* Mobile Sidebar Drawer */}
+      {/* Mobile / Tablet Sidebar Drawer */}
       {mobileMenuOpen && (
         <div
-          className="md:hidden fixed inset-0 z-50 flex bg-black/45 backdrop-blur-xs"
+          className="lg:hidden fixed inset-0 z-50 flex bg-black/45 backdrop-blur-xs"
           onClick={() => setMobileMenuOpen(false)}
         >
           <aside
@@ -357,7 +364,10 @@ export default function Navbar() {
                     </Link>
                     <Link
                       href="/cart"
-                      onClick={() => setMobileMenuOpen(false)}
+                      onClick={() => {
+                        setMobileMenuOpen(false)
+                        handleCartNavClick()
+                      }}
                       className="px-3.5 py-2.5 rounded-xl text-sm font-semibold text-gray-700 hover:bg-gray-100 no-underline flex items-center justify-between"
                     >
                       <span>Shopping Cart</span>

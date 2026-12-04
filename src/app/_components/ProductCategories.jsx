@@ -13,13 +13,8 @@ export default function ProductCategories() {
   const [toastMsg, setToastMsg] = useState('')
 
   const handleCategoryClick = (category) => {
-    if (user?.hasBusinessAccount) {
-      setToastMsg('You have a Business Account and cannot use Individual booking. Please prepare your Business plan first.')
-      setTimeout(() => {
-        setToastMsg('')
-        router.push('/business')
-      }, 1800)
-      return
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('screencare_order_type', 'consumer')
     }
     const targetUrl = `/book?step=1&category=${category}`
     if (!user) {
