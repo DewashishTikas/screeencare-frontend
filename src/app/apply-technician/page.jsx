@@ -16,32 +16,15 @@ export default function ApplyTechnicianPage() {
     address: '',
     skills: ['tempered_glass', 'flip_cover'],
     experienceYears: '1',
-    toolsAvailable: '',
     notes: '',
   })
   const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
 
-  const toggleSkill = (skillKey) => {
-    setForm((prev) => {
-      const exists = prev.skills.includes(skillKey)
-      return {
-        ...prev,
-        skills: exists
-          ? prev.skills.filter((s) => s !== skillKey)
-          : [...prev.skills, skillKey],
-      }
-    })
-  }
-
   const handleSubmit = async (e) => {
     e.preventDefault()
     setErrorMsg('')
-    if (form.skills.length === 0) {
-      setErrorMsg('Please select at least Tempered Glass or Flip Cover.')
-      return
-    }
 
     try {
       setSubmitting(true)
@@ -111,60 +94,6 @@ export default function ApplyTechnicianPage() {
                   {errorMsg}
                 </div>
               )}
-
-              {/* Service Specialization */}
-              <div className="space-y-2.5">
-                <label className="block text-xs font-bold uppercase tracking-wide text-gray-700">
-                  Applying For (Select one or both) *
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => toggleSkill('tempered_glass')}
-                    className={`p-4 rounded-2xl border text-left cursor-pointer transition-all flex items-start gap-3 ${
-                      form.skills.includes('tempered_glass')
-                        ? 'border-[#4361EE] bg-blue-50/70 ring-1 ring-[#4361EE]'
-                        : 'border-gray-200 bg-gray-50/50 hover:bg-gray-100'
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      readOnly
-                      checked={form.skills.includes('tempered_glass')}
-                      className="mt-1 accent-[#4361EE]"
-                    />
-                    <div>
-                      <div className="text-sm font-bold text-gray-900">Tempered Glass Installation</div>
-                      <div className="text-xs text-gray-500 mt-0.5">
-                        Dust-free alignment &amp; bubble-free screen protector fitting
-                      </div>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => toggleSkill('flip_cover')}
-                    className={`p-4 rounded-2xl border text-left cursor-pointer transition-all flex items-start gap-3 ${
-                      form.skills.includes('flip_cover')
-                        ? 'border-[#4361EE] bg-blue-50/70 ring-1 ring-[#4361EE]'
-                        : 'border-gray-200 bg-gray-50/50 hover:bg-gray-100'
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      readOnly
-                      checked={form.skills.includes('flip_cover')}
-                      className="mt-1 accent-[#4361EE]"
-                    />
-                    <div>
-                      <div className="text-sm font-bold text-gray-900">Flip Cover Fitting</div>
-                      <div className="text-xs text-gray-500 mt-0.5">
-                        Case inspection, camera alignment &amp; doorstep delivery
-                      </div>
-                    </div>
-                  </button>
-                </div>
-              </div>
 
               {/* Personal & Contact Details */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -261,19 +190,6 @@ export default function ApplyTechnicianPage() {
                   value={form.address}
                   onChange={(e) => setForm({ ...form, address: e.target.value })}
                   placeholder="Street, area, landmarks you can cover"
-                  className="w-full rounded-xl border border-gray-300 px-3.5 py-2.5 text-sm outline-none focus:border-[#4361EE]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wide text-gray-700 mb-1.5">
-                  Tools / Installation Kit Available
-                </label>
-                <input
-                  type="text"
-                  value={form.toolsAvailable}
-                  onChange={(e) => setForm({ ...form, toolsAvailable: e.target.value })}
-                  placeholder="e.g. Alignment tray, UV lamp, microfiber cloths, two-wheeler"
                   className="w-full rounded-xl border border-gray-300 px-3.5 py-2.5 text-sm outline-none focus:border-[#4361EE]"
                 />
               </div>
