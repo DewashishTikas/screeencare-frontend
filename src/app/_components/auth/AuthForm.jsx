@@ -68,9 +68,16 @@ export default function AuthForm({ mode = 'signup' }) {
                   })
                   const data = await res.json()
                   if (res.ok) {
+                    const authUser = await checkAuth()
                     setSuccessMessage('Signed in with Google successfully!')
+                    const target =
+                      authUser?.role === 'admin'
+                        ? '/admin'
+                        : authUser?.role === 'technician'
+                          ? '/technician'
+                          : '/'
                     setTimeout(() => {
-                      router.push('/')
+                      router.push(target)
                       router.refresh()
                     }, 800)
                   } else {
@@ -150,9 +157,15 @@ export default function AuthForm({ mode = 'signup' }) {
         const data = await res.json().catch(() => ({}))
 
         if (res.status === 200 || res.status === 201) {
-          await checkAuth()
+          const authUser = await checkAuth()
           setSuccessMessage('Signed in successfully! Redirecting...')
-          const target = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('redirect') || '/' : '/'
+          const fallbackTarget = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('redirect') || '/' : '/'
+          const target =
+            authUser?.role === 'admin'
+              ? '/admin'
+              : authUser?.role === 'technician'
+                ? '/technician'
+                : fallbackTarget
           setTimeout(() => {
             router.push(target)
             setPassword("")
@@ -208,9 +221,15 @@ export default function AuthForm({ mode = 'signup' }) {
     // Success and error handlers
     const handleAuthSuccess = async () => {
       cleanup()
-      await checkAuth()
+      const authUser = await checkAuth()
       setSuccessMessage('Signed in with Google successfully! Redirecting...')
-      const target = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('redirect') || '/' : '/'
+      const fallbackTarget = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('redirect') || '/' : '/'
+      const target =
+        authUser?.role === 'admin'
+          ? '/admin'
+          : authUser?.role === 'technician'
+            ? '/technician'
+            : fallbackTarget
       setTimeout(() => {
         router.push(target)
         router.refresh()

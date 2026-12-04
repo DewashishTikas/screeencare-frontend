@@ -30,18 +30,43 @@ export default function TechniciansPage() {
   const [selectedTech, setSelectedTech] = useState(null);
   const [actionMsg, setActionMsg] = useState('');
 
+  // Technician Applications
+  const [applications, setApplications] = useState([]);
+  const [reviewingId, setReviewingId] = useState(null);
+
   const loadTechnicians = useCallback(async () => {
     try {
       setLoading(true);
       setError('');
-      const res = await adminFetch('/admin/technicians');
-      setTechnicians(res.data || []);
+      const [techRes, appsRes] = await Promise.all([
+        adminFetch('/admin/technicians'),
+        adminFetch('/admin/technician-applications'),
+      ]);
+      setTechnicians(techRes.data || []);
+      setApplications(appsRes.data || []);
     } catch (err) {
       setError(err.message || 'Failed to load technicians');
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const handleReviewApplication = async (applicationId, decision) => {
+    try {
+      setReviewingId(applicationId);
+      setActionMsg('');
+      const res = await adminFetch(`/admin/technician-applications/${applicationId}/review`, {
+        method: 'PATCH',
+        body: JSON.stringify({ decision }),
+      });
+      setActionMsg(res.message || `Application ${decision} and WhatsApp notification sent.`);
+      await loadTechnicians();
+    } catch (err) {
+      alert(err.message || `Failed to ${decision} application`);
+    } finally {
+      setReviewingId(null);
+    }
+  };
 
   useEffect(() => {
     const t = setTimeout(loadTechnicians, 0);
@@ -176,6 +201,98 @@ export default function TechniciansPage() {
             <p className={`text-xs mt-1 ${card.subColor}`}>{card.sub}</p>
           </div>
         ))}
+      </div>
+
+      {/* Technician Applications Section */}
+      <div className="bg-white border border-gray-200 rounded-xl p-5 space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-base font-semibold text-gray-900 m-0">
+              Technician Applications ({applications.length})
+            </h2>
+            <p className="text-xs text-gray-500 mt-0.5 mb-0">
+              Review Tempered Glass &amp; Flip Cover technician applications. Accepting or rejecting sends an automatic WhatsApp notification.
+            </p>
+          </div>
+          <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+            {applications.filter((a) => a.status === 'pending').length} Pending
+          </span>
+        </div>
+
+        {applications.length === 0 ? (
+          <p className="text-xs text-gray-400 italic m-0">
+            No technician applications received yet.
+          </p>
+        ) : (
+          <div className="divide-y divide-gray-100 border border-gray-200 rounded-xl">
+            {applications.map((app) => {
+              const isBusy = reviewingId === app._id;
+              return (
+                <div
+                  key={app._id}
+                  className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                >
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold text-gray-900">{app.fullName}</span>
+                      <span
+                        className={`text-[11px] font-bold uppercase px-2 py-0.5 rounded-full border ${
+                          app.status === 'accepted'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : app.status === 'rejected'
+                              ? 'bg-red-50 text-red-700 border-red-200'
+                              : 'bg-amber-50 text-amber-700 border-amber-200'
+                        }`}
+                      >
+                        {app.status}
+                      </span>
+                      {(app.skills || []).map((sk) => (
+                        <span
+                          key={sk}
+                          className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-[#4361EE] border border-blue-200"
+                        >
+                          {sk === 'tempered_glass' ? 'Tempered Glass' : 'Flip Cover'}
+                        </span>
+                      ))}
+                    </div>
+                    <p className="text-xs text-gray-600 m-0">
+                      {app.email} · {app.phone} · {app.city}
+                      {app.pincode ? ` - ${app.pincode}` : ''} · {app.experienceYears || 0} yrs exp
+                    </p>
+                    {(app.toolsAvailable || app.notes) && (
+                      <p className="text-xs text-gray-500 m-0">
+                        {[app.toolsAvailable ? `Tools: ${app.toolsAvailable}` : null, app.notes]
+                          .filter(Boolean)
+                          .join(' | ')}
+                      </p>
+                    )}
+                  </div>
+
+                  {app.status === 'pending' && (
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleReviewApplication(app._id, 'accepted')}
+                        className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold border-none cursor-pointer disabled:opacity-50"
+                      >
+                        {isBusy ? 'Processing...' : '✓ Accept & Notify'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleReviewApplication(app._id, 'rejected')}
+                        className="px-3.5 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold border-none cursor-pointer disabled:opacity-50"
+                      >
+                        ✕ Reject &amp; Notify
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Technician List */}

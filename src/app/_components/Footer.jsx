@@ -25,6 +25,9 @@ export default function Footer() {
           <Link href="/contact" className="text-[13px] text-gray-500 no-underline hover:text-gray-900 transition-colors">
             Contact
           </Link>
+          <Link href="/apply-technician" className="text-[13px] text-gray-500 no-underline hover:text-gray-900 transition-colors">
+            Become a Technician
+          </Link>
           <Link href="/faqs" className="text-[13px] text-gray-500 no-underline hover:text-gray-900 transition-colors">
             FAQs
           </Link>

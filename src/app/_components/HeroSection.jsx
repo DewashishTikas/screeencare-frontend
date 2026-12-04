@@ -23,6 +23,14 @@ export default function HeroSection() {
   const [isOfferOn, setIsOfferOn] = useState(false)
 
   useEffect(() => {
+    if (user?.role === 'admin') {
+      router.replace('/admin')
+    } else if (user?.role === 'technician') {
+      router.replace('/technician')
+    }
+  }, [user, router])
+
+  useEffect(() => {
     let active = true
     const checkOffer = async () => {
       try {
