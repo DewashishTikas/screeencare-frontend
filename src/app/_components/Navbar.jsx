@@ -19,6 +19,7 @@ export default function Navbar() {
     () => false
   )
   const [dropdownOpen, setDropdownOpen] = useState(false)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const dropdownRef = useRef(null)
 
   // Close dropdown on click outside
@@ -263,8 +264,150 @@ export default function Navbar() {
               </Link>
             </>
           )}
+
+          {/* Mobile Menu Hamburger Button */}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            aria-label="Open navigation menu"
+            className="md:hidden inline-flex items-center justify-center w-9 h-9 rounded-lg border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 cursor-pointer"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <line x1="3" y1="6" x2="21" y2="6" />
+              <line x1="3" y1="12" x2="21" y2="12" />
+              <line x1="3" y1="18" x2="21" y2="18" />
+            </svg>
+          </button>
         </div>
       </div>
+
+      {/* Mobile Sidebar Drawer */}
+      {mobileMenuOpen && (
+        <div
+          className="md:hidden fixed inset-0 z-50 flex bg-black/45 backdrop-blur-xs"
+          onClick={() => setMobileMenuOpen(false)}
+        >
+          <aside
+            className="w-72 max-w-[85vw] h-screen bg-white shadow-2xl p-5 flex flex-col justify-between overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-6">
+              <div className="flex items-center justify-between border-b border-gray-100 pb-4">
+                <Link
+                  href="/"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex items-center gap-2 no-underline"
+                >
+                  <Image src="/logo.webp" alt="Apexguard" width={36} height={36} className="w-9 h-auto" />
+                  <span className="text-base font-bold text-gray-900">Apexguard</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(false)}
+                  aria-label="Close navigation menu"
+                  className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-700 flex items-center justify-center border-none cursor-pointer text-lg leading-none"
+                >
+                  ×
+                </button>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false)
+                    handleNavClick('how-it-works')
+                  }}
+                  className="w-full text-left px-3.5 py-2.5 rounded-xl bg-transparent border-none text-sm font-semibold text-gray-700 hover:bg-gray-100 cursor-pointer"
+                >
+                  How it works
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false)
+                    handleNavClick('product-categories')
+                  }}
+                  className="w-full text-left px-3.5 py-2.5 rounded-xl bg-transparent border-none text-sm font-semibold text-gray-700 hover:bg-gray-100 cursor-pointer"
+                >
+                  Our products
+                </button>
+                <Link
+                  href="/about"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="px-3.5 py-2.5 rounded-xl text-sm font-semibold text-gray-700 hover:bg-gray-100 no-underline"
+                >
+                  About us
+                </Link>
+                <Link
+                  href="/contact"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="px-3.5 py-2.5 rounded-xl text-sm font-semibold text-gray-700 hover:bg-gray-100 no-underline"
+                >
+                  Contact us
+                </Link>
+                {mounted && !loading && user && (
+                  <>
+                    <Link
+                      href="/track"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="px-3.5 py-2.5 rounded-xl text-sm font-semibold text-gray-700 hover:bg-gray-100 no-underline"
+                    >
+                      Track Order
+                    </Link>
+                    <Link
+                      href="/cart"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="px-3.5 py-2.5 rounded-xl text-sm font-semibold text-gray-700 hover:bg-gray-100 no-underline flex items-center justify-between"
+                    >
+                      <span>Shopping Cart</span>
+                      {itemCount > 0 && (
+                        <span className="px-2 py-0.5 rounded-full bg-[#4361EE] text-white text-xs font-bold">
+                          {itemCount}
+                        </span>
+                      )}
+                    </Link>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="pt-4 border-t border-gray-100 space-y-2.5">
+              <Link
+                href="/#book-installation"
+                onClick={(e) => {
+                  setMobileMenuOpen(false)
+                  handleBookInstallationClick(e)
+                }}
+                className="block w-full text-center px-4 py-3 rounded-xl bg-[#4361EE] text-white text-sm font-bold no-underline"
+              >
+                Book installation
+              </Link>
+              {mounted && !loading && user ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false)
+                    logout()
+                    router.push('/login')
+                  }}
+                  className="w-full px-4 py-2.5 rounded-xl border border-red-200 bg-red-50 text-red-600 text-xs font-bold cursor-pointer"
+                >
+                  Sign out
+                </button>
+              ) : (
+                <Link
+                  href="/login"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="block w-full text-center px-4 py-2.5 rounded-xl border border-gray-200 text-gray-700 text-sm font-semibold no-underline"
+                >
+                  Sign in
+                </Link>
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
     </nav>
   )
 }
