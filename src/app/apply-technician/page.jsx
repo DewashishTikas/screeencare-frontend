@@ -1,12 +1,16 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { useAuth } from '../_context/AuthContext'
 import Footer from '../_components/Footer'
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKENDURL || 'http://localhost:4000'
 
 export default function ApplyTechnicianPage() {
+  const router = useRouter()
+  const { user, loading: authLoading } = useAuth()
   const [form, setForm] = useState({
     fullName: '',
     email: '',
@@ -22,14 +26,46 @@ export default function ApplyTechnicianPage() {
   const [submitted, setSubmitted] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
 
+  useEffect(() => {
+    if (!authLoading && !user) {
+      router.replace('/login?redirect=/apply-technician')
+    }
+  }, [authLoading, user, router])
+
+  useEffect(() => {
+    if (!user) return
+    const t = setTimeout(() => {
+      setForm((prev) => ({
+        ...prev,
+        fullName: prev.fullName || user.name || '',
+        email: prev.email || user.email || '',
+        phone: prev.phone || user.phone || '',
+      }))
+    }, 0)
+    if (authLoading || !user) {
+    return (
+      <div className="min-h-screen bg-[#f8f9fb] flex items-center justify-center">
+        <div className="w-10 h-10 rounded-full border-4 border-[#4361EE] border-t-transparent animate-spin" />
+      </div>
+    )
+  }
+
+  return () => clearTimeout(t)
+  }, [user])
+
   const handleSubmit = async (e) => {
     e.preventDefault()
     setErrorMsg('')
+    if (!user) {
+      router.push('/login?redirect=/apply-technician')
+      return
+    }
 
     try {
       setSubmitting(true)
       const res = await fetch(`${BACKEND_URL}/technician-applications`, {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...form,
@@ -46,6 +82,14 @@ export default function ApplyTechnicianPage() {
     } finally {
       setSubmitting(false)
     }
+  }
+
+  if (authLoading || !user) {
+    return (
+      <div className="min-h-screen bg-[#f8f9fb] flex items-center justify-center">
+        <div className="w-10 h-10 rounded-full border-4 border-[#4361EE] border-t-transparent animate-spin" />
+      </div>
+    )
   }
 
   return (
