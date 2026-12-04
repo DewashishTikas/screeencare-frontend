@@ -39,11 +39,11 @@ export default function ScrollVideoOverlay({ children }) {
       {/* Stays pinned at top-16 under navbar only while hero content overlays it */}
       <motion.div
         style={{ opacity, pointerEvents }}
-        className="sticky top-0 z-0 w-full flex items-center justify-center px-2 sm:px-4 "
+        className="sticky top-0 z-0 w-full flex items-center justify-center px-0"
       >
         <motion.div
           style={{ scale, y: videoY }}
-          className="w-full max-w-[1500px] aspect-[18/8.5] max-sm:aspect-video md:rounded-2xl overflow-hidden shadow-[0_16px_45px_rgba(0,0,0,0.14)] relative group bg-black"
+          className="w-full aspect-[18/8.5] max-sm:aspect-video overflow-hidden shadow-[0_16px_45px_rgba(0,0,0,0.14)] relative group bg-black"
         >
           <video
             ref={videoRef}

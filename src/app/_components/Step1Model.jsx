@@ -45,6 +45,16 @@ export default function Step1Model({
         </svg>
       ),
     },
+    {
+      id: '6b10f01d44e87755d2245207',
+      name: 'Decorate Me Kit',
+      icon: (
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M12 3l1.9 3.8 4.1.6-3 2.9.7 4.1L12 12.5 8.3 14.4l.7-4.1-3-2.9 4.1-.6L12 3z" />
+          <rect x="5" y="16" width="14" height="5" rx="1.5" />
+        </svg>
+      ),
+    },
   ]
 
   // 1. Fetch available brands on mount from backend
@@ -362,7 +372,7 @@ export default function Step1Model({
         <label className="block text-xs font-bold tracking-wider text-gray-700 uppercase mb-3">
           1. Select Category
         </label>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           {CATEGORIES.map((cat) => {
             const isCategoryActive = selectedCategory === cat.id
             return (

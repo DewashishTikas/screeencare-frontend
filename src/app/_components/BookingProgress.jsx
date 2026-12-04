@@ -4,10 +4,7 @@ import { motion } from 'motion/react'
 
 export const STEPS = [
   { id: 1, key: 'model', label: 'Model', subLabel: 'Phone' },
-  { id: 2, key: 'protector', label: 'Protector', subLabel: 'Glass' },
-  { id: 3, key: 'address', label: 'Address', subLabel: 'Location' },
-  { id: 4, key: 'review', label: 'Review & Time', subLabel: 'Schedule' },
-  { id: 5, key: 'confirm', label: 'Confirm', subLabel: 'Done' },
+  { id: 2, key: 'protector', label: 'Protector', subLabel: 'Accessories' },
 ]
 
 export default function BookingProgress({ currentStep, onStepClick, onBack, onHome }) {
@@ -51,22 +48,13 @@ export default function BookingProgress({ currentStep, onStepClick, onBack, onHo
         </div>
 
         <div className="text-gray-500 font-medium text-xs md:text-sm">
-          {currentStep < 5 ? (
-            <span>Step <strong className="text-[#4361EE] font-bold">{currentStep}</strong> of 4</span>
-          ) : (
-            <span className="inline-flex items-center gap-1 text-emerald-600 font-semibold bg-emerald-50 px-2 py-0.5 rounded-md text-xs">
-              <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-                <path d="M2.5 6L5 8.5L9.5 3.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-              </svg>
-              Completed
-            </span>
-          )}
+          <span>Step <strong className="text-[#4361EE] font-bold">{currentStep}</strong> of 2</span>
         </div>
       </div>
 
       {/* ── Step Labels Row ── */}
       <div className="max-w-[1200px] mx-auto px-6 pt-2 pb-3">
-        <div className="grid grid-cols-5 text-center">
+        <div className="grid grid-cols-2 text-center">
           {STEPS.map((step) => {
             const isCompleted = step.id < currentStep
             const isCurrent = step.id === currentStep

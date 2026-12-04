@@ -1,217 +1,389 @@
 'use client';
 
-import { useState } from 'react';
-import Link from 'next/link';
+import { useState, useEffect, useCallback } from 'react';
+import { adminFetch } from '../_lib/adminApi';
 
-const kpiCards = [
-  {
-    title: 'Active today',
-    value: 18,
-    sub: '+3 since 9:00 AM',
-    subColor: 'text-green-600',
-    isLink: false,
-  },
-  {
-    title: 'Available now',
-    value: 7,
-    sub: 'Across 4 service areas',
-    subColor: 'text-gray-500',
-    isLink: false,
-  },
-  {
-    title: 'At capacity',
-    value: 2,
-    sub: 'Review new assignments',
-    subColor: 'text-[#4361EE]',
-    isLink: true,
-  },
-];
-
-const technicians = [
-  {
-    id: 1,
-    name: 'Rahul Sharma',
-    initials: 'RS',
-    status: 'Available',
-    statusStyle: 'bg-green-100 text-green-700',
-    location: 'Kharghar',
-    jobs: '2 jobs today',
-    rating: '4.9 average rating',
-  },
-  {
-    id: 2,
-    name: 'Vikas Patel',
-    initials: 'VP',
-    status: 'On job',
-    statusStyle: 'bg-gray-700 text-white',
-    location: 'Kharghar West',
-    jobs: '4 jobs today',
-    rating: '4.8 average rating',
-  },
-  {
-    id: 3,
-    name: 'Meera Iyer',
-    initials: 'MI',
-    status: 'Off duty',
-    statusStyle: 'bg-white text-gray-500 border border-gray-300',
-    location: 'Vashi',
-    jobs: 'No current assignment',
-    rating: '5.0 average rating',
-  },
-];
+function getInitials(name) {
+  if (!name) return 'T';
+  return name
+    .split(' ')
+    .filter(Boolean)
+    .map((p) => p[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+}
 
 export default function TechniciansPage() {
+  const [technicians, setTechnicians] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [search, setSearch] = useState('');
-  const [location, setLocation] = useState('Kharghar');
+
+  // Add Technician Modal
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [form, setForm] = useState({ name: '', email: '', phone: '', password: '' });
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState('');
+
+  // Profile Modal
+  const [selectedTech, setSelectedTech] = useState(null);
+  const [actionMsg, setActionMsg] = useState('');
+
+  const loadTechnicians = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError('');
+      const res = await adminFetch('/admin/technicians');
+      setTechnicians(res.data || []);
+    } catch (err) {
+      setError(err.message || 'Failed to load technicians');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const t = setTimeout(loadTechnicians, 0);
+    return () => clearTimeout(t);
+  }, [loadTechnicians]);
+
+  const handleCreateTechnician = async (e) => {
+    e.preventDefault();
+    setFormError('');
+    try {
+      setSubmitting(true);
+      await adminFetch('/admin/technicians', {
+        method: 'POST',
+        body: JSON.stringify(form),
+      });
+      setShowAddModal(false);
+      setForm({ name: '', email: '', phone: '', password: '' });
+      setActionMsg('Technician added successfully');
+      await loadTechnicians();
+    } catch (err) {
+      setFormError(err.message || 'Failed to add technician');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRoleChange = async (userId, newRole) => {
+    try {
+      await adminFetch(`/admin/users/${userId}/role`, {
+        method: 'PATCH',
+        body: JSON.stringify({ role: newRole }),
+      });
+      setSelectedTech(null);
+      setActionMsg(`Updated role to ${newRole}`);
+      await loadTechnicians();
+    } catch (err) {
+      alert(err.message || 'Failed to update role');
+    }
+  };
+
+  const filtered = technicians.filter((t) => {
+    const matchesSearch =
+      !search.trim() ||
+      t.name?.toLowerCase().includes(search.toLowerCase()) ||
+      t.email?.toLowerCase().includes(search.toLowerCase()) ||
+      t.phone?.includes(search.trim());
+    return matchesSearch && t.role === 'technician';
+  });
+
+  const availableCount = technicians.filter((t) => (t.stats?.activeTasks || 0) === 0).length;
+  const busyCount = technicians.filter((t) => (t.stats?.activeTasks || 0) > 0).length;
+  const totalCompleted = technicians.reduce((s, t) => s + (t.stats?.completedTasks || 0), 0);
+
+  const kpiCards = [
+    {
+      title: 'Team members',
+      value: technicians.length,
+      sub: `${technicians.filter((t) => t.role === 'technician').length} field technicians`,
+      subColor: 'text-gray-500',
+    },
+    {
+      title: 'Available now',
+      value: availableCount,
+      sub: `${busyCount} currently on active jobs`,
+      subColor: 'text-green-600',
+    },
+    {
+      title: 'Completed installations',
+      value: totalCompleted,
+      sub: 'Across all technicians',
+      subColor: 'text-[#4361EE]',
+    },
+  ];
 
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-start justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
         <div>
           <p className="text-sm text-gray-500 mb-1">
-            Operations{' '}
-            <span className="mx-1 text-gray-400">/</span>{' '}
-            Technicians
+            Operations <span className="mx-1 text-gray-400">/</span> Technicians
           </p>
-          <h1 className="text-2xl font-semibold text-gray-900">
-            Technician management
-          </h1>
+          <h1 className="text-2xl font-semibold text-gray-900">Technician management</h1>
           <p className="text-sm text-gray-500 mt-1">
-            Monitor authorized installers, service coverage, and current workload.
+            Monitor authorized installers, active job workload, and onboard new technicians.
           </p>
         </div>
-        <button className="bg-[#4361EE] hover:bg-[#3a56d4] text-white text-sm font-medium px-4 py-2.5 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap">
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            className="h-4 w-4"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            strokeWidth={2}
-          >
-            <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
-          </svg>
-          Add technician
+        <button
+          type="button"
+          onClick={() => {
+            setFormError('');
+            setShowAddModal(true);
+          }}
+          className="bg-[#4361EE] hover:bg-[#3a56d4] text-white text-sm font-medium px-4 py-2.5 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap border-none cursor-pointer"
+        >
+          + Add technician
         </button>
       </div>
+
+      {actionMsg && (
+        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm flex items-center justify-between">
+          <span>{actionMsg}</span>
+          <button
+            type="button"
+            onClick={() => setActionMsg('')}
+            className="text-xs font-bold text-emerald-700 bg-transparent border-none cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {error && (
+        <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm flex items-center justify-between">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={loadTechnicians}
+            className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-red-100 text-red-800 border-none cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {kpiCards.map((card) => (
-          <div
-            key={card.title}
-            className="bg-white border border-gray-200 rounded-xl p-5"
-          >
+          <div key={card.title} className="bg-white border border-gray-200 rounded-xl p-5">
             <p className="text-sm text-gray-500 mb-1">{card.title}</p>
             <p className="text-3xl font-semibold text-gray-900">{card.value}</p>
-            {card.isLink ? (
-              <button className={`text-xs mt-1 ${card.subColor} hover:underline font-medium`}>
-                {card.sub}
-              </button>
-            ) : (
-              <p className={`text-xs mt-1 ${card.subColor}`}>{card.sub}</p>
-            )}
+            <p className={`text-xs mt-1 ${card.subColor}`}>{card.sub}</p>
           </div>
         ))}
       </div>
 
-      {/* Technician  Section */}
+      {/* Technician List */}
       <div className="bg-white border border-gray-200 rounded-xl">
-        {/*  Header */}
-        <div className="p-5 pb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <h2 className="text-lg font-semibold text-gray-900">Technician </h2>
+        <div className="p-5 pb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-gray-100">
+          <h2 className="text-lg font-semibold text-gray-900">Technicians ({filtered.length})</h2>
           <div className="flex items-center gap-3">
-            {/* Search Input */}
-            <div className="relative">
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={2}
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z"
-                />
-              </svg>
-              <input
-                type="text"
-                placeholder="Search technicians"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="pl-9 pr-4 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#4361EE]/30 focus:border-[#4361EE] w-56"
-              />
-            </div>
-
-            {/* Location Dropdown */}
-            <div className="relative">
-              <select
-                value={location}
-                onChange={(e) => setLocation(e.target.value)}
-                className="appearance-none pl-3 pr-8 py-2 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#4361EE]/30 focus:border-[#4361EE] cursor-pointer"
-              >
-                <option>Kharghar</option>
-                <option>Vashi</option>
-                <option>Panvel</option>
-              </select>
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 pointer-events-none"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={2}
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-              </svg>
-            </div>
+            <input
+              type="text"
+              placeholder="Search name, email, phone"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#4361EE]/30 focus:border-[#4361EE] w-56"
+            />
           </div>
         </div>
 
-        {/* List */}
         <div className="divide-y divide-gray-100">
-          {technicians.map((tech) => (
-            <div
-              key={tech.id}
-              className="flex items-center justify-between px-5 py-4 hover:bg-gray-50 transition-colors"
-            >
-              <div className="flex items-center gap-4">
-                {/* Avatar */}
-                <div className="w-10 h-10 rounded-full bg-gray-200 flex items-center justify-center text-sm font-medium text-gray-600 shrink-0">
-                  {tech.initials}
-                </div>
-                {/* Info */}
-                <div>
-                  <div className="flex items-center gap-2.5">
-                    <span className="text-sm font-medium text-gray-900">
-                      {tech.name}
-                    </span>
-                    <span
-                      className={`text-xs font-medium px-2 py-0.5 rounded-full ${tech.statusStyle}`}
-                    >
-                      {tech.status}
-                    </span>
+          {loading ? (
+            <p className="p-8 text-center text-sm text-gray-400">Loading technicians...</p>
+          ) : filtered.length === 0 ? (
+            <p className="p-8 text-center text-sm text-gray-400">No technicians found.</p>
+          ) : (
+            filtered.map((tech) => {
+              const active = tech.stats?.activeTasks || 0;
+              const completed = tech.stats?.completedTasks || 0;
+              const isBusy = active > 0;
+              return (
+                <div
+                  key={tech._id}
+                  className="flex items-center justify-between px-5 py-4 hover:bg-gray-50 transition-colors"
+                >
+                  <div className="flex items-center gap-4">
+                    <div className="w-10 h-10 rounded-full bg-blue-50 text-[#4361EE] flex items-center justify-center text-sm font-bold shrink-0">
+                      {getInitials(tech.name)}
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2.5 flex-wrap">
+                        <span className="text-sm font-medium text-gray-900">{tech.name}</span>
+                        <span
+                          className={`text-xs font-medium px-2 py-0.5 rounded-full ${
+                            isBusy ? 'bg-gray-800 text-white' : 'bg-green-100 text-green-700'
+                          }`}
+                        >
+                          {isBusy ? `On job (${active})` : 'Available'}
+                        </span>
+                        <span className="text-[11px] uppercase font-semibold px-2 py-0.5 rounded bg-gray-100 text-gray-600">
+                          {tech.role}
+                        </span>
+                      </div>
+                      <p className="text-xs text-gray-500 mt-0.5">
+                        {tech.email} {tech.phone ? `· ${tech.phone}` : ''} · {completed} completed
+                      </p>
+                    </div>
                   </div>
-                  <p className="text-xs text-gray-500 mt-0.5">
-                    {tech.location} · {tech.jobs} · {tech.rating}
-                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTech(tech)}
+                    className="text-sm text-[#4361EE] hover:text-[#3a56d4] font-medium whitespace-nowrap bg-transparent border-none cursor-pointer"
+                  >
+                    View profile
+                  </button>
                 </div>
-              </div>
-              {/* Action */}
-              <Link
-                href="/technician"
-                className="text-sm text-[#4361EE] hover:text-[#3a56d4] font-medium whitespace-nowrap no-underline"
-              >
-                View profile
-              </Link>
-            </div>
-          ))}
+              );
+            })
+          )}
         </div>
       </div>
+
+      {/* Add Technician Modal */}
+      {showAddModal && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl">
+            <h3 className="text-lg font-bold text-gray-900 mb-1">Add or promote technician</h3>
+            <p className="text-xs text-gray-500 mb-4">
+              If the email already exists, the user will be promoted to technician. Otherwise a new account is created.
+            </p>
+            {formError && (
+              <div className="p-2.5 rounded-lg bg-red-50 text-red-700 text-xs mb-3">{formError}</div>
+            )}
+            <form onSubmit={handleCreateTechnician} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">Full name *</label>
+                <input
+                  required
+                  type="text"
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  placeholder="e.g. Rahul Sharma"
+                  className="w-full rounded-lg border border-gray-300 p-2.5 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">Email *</label>
+                <input
+                  required
+                  type="email"
+                  value={form.email}
+                  onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  placeholder="rahul@apexguard.in"
+                  className="w-full rounded-lg border border-gray-300 p-2.5 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">Phone number</label>
+                <input
+                  type="tel"
+                  value={form.phone}
+                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                  placeholder="10-digit mobile"
+                  className="w-full rounded-lg border border-gray-300 p-2.5 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Password (required for new users)
+                </label>
+                <input
+                  type="password"
+                  value={form.password}
+                  onChange={(e) => setForm({ ...form, password: e.target.value })}
+                  placeholder="Min 6 characters"
+                  className="w-full rounded-lg border border-gray-300 p-2.5 text-sm"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAddModal(false)}
+                  className="px-4 py-2 rounded-lg border border-gray-300 text-sm font-medium text-gray-700 bg-white cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="px-4 py-2 rounded-lg bg-[#4361EE] text-white text-sm font-medium border-none cursor-pointer disabled:opacity-60"
+                >
+                  {submitting ? 'Saving...' : 'Save technician'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Profile Modal */}
+      {selectedTech && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4">
+            <div className="flex items-center gap-3 border-b pb-3">
+              <div className="w-12 h-12 rounded-full bg-blue-50 text-[#4361EE] flex items-center justify-center font-bold">
+                {getInitials(selectedTech.name)}
+              </div>
+              <div>
+                <h3 className="text-lg font-bold text-gray-900">{selectedTech.name}</h3>
+                <p className="text-xs text-gray-500">{selectedTech.email}</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3 text-center">
+              <div className="bg-gray-50 p-3 rounded-xl">
+                <p className="text-xs text-gray-500">Active</p>
+                <p className="text-xl font-bold text-gray-900">{selectedTech.stats?.activeTasks || 0}</p>
+              </div>
+              <div className="bg-gray-50 p-3 rounded-xl">
+                <p className="text-xs text-gray-500">Completed</p>
+                <p className="text-xl font-bold text-emerald-600">{selectedTech.stats?.completedTasks || 0}</p>
+              </div>
+              <div className="bg-gray-50 p-3 rounded-xl">
+                <p className="text-xs text-gray-500">Total</p>
+                <p className="text-xl font-bold text-[#4361EE]">{selectedTech.stats?.totalAssigned || 0}</p>
+              </div>
+            </div>
+
+            <div className="text-xs space-y-2 pt-2">
+              <p className="font-semibold text-gray-700">Change role</p>
+              <div className="flex gap-2">
+                {['technician', 'admin', 'user'].map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    disabled={selectedTech.role === r}
+                    onClick={() => handleRoleChange(selectedTech._id, r)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold capitalize border cursor-pointer ${
+                      selectedTech.role === r
+                        ? 'bg-[#4361EE] text-white border-[#4361EE]'
+                        : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
+                    }`}
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                onClick={() => setSelectedTech(null)}
+                className="px-4 py-2 rounded-lg bg-gray-900 text-white text-xs font-semibold border-none cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

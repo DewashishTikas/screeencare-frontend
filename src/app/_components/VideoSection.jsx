@@ -19,15 +19,15 @@ export default function VideoSection() {
   }
 
   return (
-    <section className="bg-gray-50 px-6 md:px-6 sm:pt-8 sm:px-4">
-      <div className="max-w-[1200px] mx-auto">
+    <section className="bg-gray-50 w-full px-0">
+      <div className="w-full">
         <motion.div
-          className="w-full rounded-2xl overflow-hidden shadow-[0_12px_40px_rgba(0,0,0,0.12)] relative group bg-black"
+          className="w-full overflow-hidden shadow-[0_12px_40px_rgba(0,0,0,0.12)] relative group bg-black"
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.8, ease: 'easeOut' }}
         >
-          <div className="relative w-full aspect-18/6 max-sm:aspect-video overflow-hidden rounded-2xl bg-black">
+          <div className="relative w-full aspect-18/6 max-sm:aspect-video overflow-hidden bg-black">
             <video
               ref={videoRef}
               src="/assets/hero-video.webm"
@@ -35,7 +35,7 @@ export default function VideoSection() {
               loop
               muted
               playsInline
-              className="w-full h-full object-cover rounded-2xl cursor-pointer"
+              className="w-full h-full object-cover cursor-pointer"
               onClick={togglePlay}
             >
               <source src="/assets/hero-video.webm" type="video/webm" />

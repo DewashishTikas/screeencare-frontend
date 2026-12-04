@@ -3,6 +3,8 @@
 import { useState, useMemo, useEffect } from 'react'
 import { motion } from 'motion/react'
 import Image from 'next/image'
+import { useCart } from '../_context/CartContext'
+import { openRazorpayCheckout } from '../_lib/razorpay'
 
 export default function Step4ReviewTime({
   user,
@@ -14,6 +16,7 @@ export default function Step4ReviewTime({
   onConfirm,
   onBack,
 }) {
+  const { items: cartItems, subtotal: cartSubtotal, refreshCart } = useCart()
   // Generate real upcoming dates (next 7 days with available slots)
   // If today has already passed (all time slots are past, currentHour >= 19), do not show Today at all.
   const availableDates = useMemo(() => {
@@ -124,6 +127,8 @@ export default function Step4ReviewTime({
   }, [timeSlots, selectedSlot])
 
   const [instructions, setInstructions] = useState(bookingDetails.instructions || '')
+  const [paymentMode, setPaymentMode] = useState('razorpay') // 'razorpay' | 'cod'
+  const [paymentError, setPaymentError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   // Resolve active phone and protector from props or fallback to localStorage
@@ -155,7 +160,13 @@ export default function Step4ReviewTime({
     ? activeProtector.name
     : 'Screen Protector'
 
-  const totalPrice = activeProtector?.totalPrice || activeProtector?.productPrice || activeProtector?.price || 449
+  const hasCartItems = Array.isArray(cartItems) && cartItems.length > 0
+  const baseSubtotal = hasCartItems
+    ? cartSubtotal
+    : activeProtector?.totalPrice || activeProtector?.productPrice || activeProtector?.price || 449
+  const tax = hasCartItems ? Math.round(baseSubtotal * 0.18 * 100) / 100 : 0
+  const deliveryFee = hasCartItems && baseSubtotal < 500 ? 50 : 0
+  const totalPrice = Math.round((baseSubtotal + tax + deliveryFee) * 100) / 100
 
   const formattedAddress = [
     address.house,
@@ -170,13 +181,145 @@ export default function Step4ReviewTime({
 
   const handleConfirm = async () => {
     if (!selectedDate?.available || !selectedSlot?.available) return
+    setPaymentError('')
+
+    const backendUrl = process.env.NEXT_PUBLIC_BACKENDURL || 'http://localhost:4000'
+    let createdPaymentOrder = null
 
     try {
       setIsSubmitting(true)
-      const bookingId = `SC-${Date.now().toString().slice(-6)}`
+      let bookingId = `SC-${Date.now().toString().slice(-6)}`
+      let razorpayPaymentId = null
+
+      if (paymentMode === 'razorpay') {
+        const productId = activeProtector?._id || activeProtector?.id
+        const createBody = {
+          customerType: 'consumer',
+          shippingAddress: {
+            name: address.fullName || user?.name || 'Customer',
+            phone: address.phone || user?.phone || '9876543210',
+            addressLine1: address.house || 'Doorstep Address',
+            addressLine2: address.street || '',
+            city: address.city,
+            state: address.state,
+            pincode: address.pincode,
+            landmark: address.landmark || '',
+            addressType: 'consumer',
+          },
+        }
+        if (!hasCartItems && productId) {
+          createBody.items = [{ productId, quantity: 1 }]
+        }
+
+        const createRes = await fetch(`${backendUrl}/payments/create-order`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(createBody),
+        })
+        const createJson = await createRes.json().catch(() => ({}))
+        if (!createRes.ok) {
+          throw new Error(createJson.error || 'Failed to create Razorpay order')
+        }
+        createdPaymentOrder = createJson.data
+        bookingId = createdPaymentOrder.orderNumber || bookingId
+
+        const rzpResponse = await openRazorpayCheckout({
+          keyId: createdPaymentOrder.keyId,
+          amount: createdPaymentOrder.amount,
+          currency: createdPaymentOrder.currency || 'INR',
+          razorpayOrderId: createdPaymentOrder.razorpayOrderId,
+          orderNumber: bookingId,
+          description: `${currentProtectorName} (${currentPhoneName})`,
+          customer: createdPaymentOrder.customer || {},
+        })
+
+        const verifyRes = await fetch(`${backendUrl}/payments/verify`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            razorpay_order_id: rzpResponse.razorpay_order_id,
+            razorpay_payment_id: rzpResponse.razorpay_payment_id,
+            razorpay_signature: rzpResponse.razorpay_signature,
+            orderId: createdPaymentOrder.orderId,
+          }),
+        })
+        const verifyJson = await verifyRes.json().catch(() => ({}))
+        if (!verifyRes.ok) {
+          throw new Error(verifyJson.error || 'Razorpay payment verification failed')
+        }
+        razorpayPaymentId = rzpResponse.razorpay_payment_id
+        await refreshCart()
+      } else {
+        const orderItemsPayload = hasCartItems
+          ? cartItems.map((ci) => ({
+              productId: ci.productId,
+              name: ci.name,
+              sku: ci.sku,
+              quantity: ci.quantity,
+              price: ci.price,
+            }))
+          : [
+              {
+                productId: activeProtector?._id || activeProtector?.id,
+                name: currentProtectorName,
+                sku: activeProtector?.sku || 'SC-SKU-001',
+                quantity: 1,
+                price: totalPrice,
+              },
+            ]
+
+        await fetch(`${backendUrl}/orders`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            items: orderItemsPayload,
+            shippingAddress: {
+              name: address.fullName || user?.name || 'Customer',
+              phone: address.phone,
+              house: address.house,
+              street: address.street,
+              city: address.city,
+              state: address.state,
+              pincode: address.pincode,
+              landmark: address.landmark,
+            },
+            deliverySchedule: {
+              date: selectedDate,
+              slot: selectedSlot,
+              instructions: instructions.trim(),
+            },
+            grandTotal: totalPrice,
+          }),
+        })
+      }
+
+      // Persist the booking address to /addresses for admin & future reuse
+      if (address.house && address.city && address.state && address.pincode) {
+        await fetch(`${backendUrl}/addresses`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: address.fullName || user?.name || 'Customer',
+            phone: address.phone || user?.phone || '9876543210',
+            addressLine1: address.house,
+            addressLine2: address.street || '',
+            city: address.city,
+            state: address.state,
+            pincode: address.pincode,
+            landmark: address.landmark || '',
+            addressType: 'consumer',
+          }),
+        }).catch(() => {})
+      }
 
       const fullBookingData = {
         bookingId,
+        paymentMode,
+        razorpayPaymentId,
         user: {
           id: user?._id || user?.id,
           name: address.fullName || user?.name || 'Customer',
@@ -196,52 +339,24 @@ export default function Step4ReviewTime({
         createdAt: new Date().toISOString(),
       }
 
-      // Store in local storage for persistence across visits/track pages
       if (typeof window !== 'undefined') {
         localStorage.setItem('screencare_booking', JSON.stringify(fullBookingData))
       }
 
-      // Send to backend order creation API if available
-      try {
-        const backendUrl = process.env.NEXT_PUBLIC_BACKENDURL || 'http://localhost:4000'
-        await fetch(`${backendUrl}/orders`, {
+      onUpdateBookingDetails(fullBookingData)
+      onConfirm()
+    } catch (err) {
+      if (err.message === 'PAYMENT_CANCELLED' && createdPaymentOrder?.orderId) {
+        await fetch(`${backendUrl}/payments/cancel`, {
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            items: [
-              {
-                productId: activeProtector?._id || activeProtector?.id,
-                name: currentProtectorName,
-                sku: activeProtector?.sku || 'SC-SKU-001',
-                quantity: 1,
-                price: totalPrice,
-              },
-            ],
-            shippingAddress: {
-              name: address.fullName || user?.name || 'Customer',
-              phone: address.phone,
-              house: address.house,
-              street: address.street,
-              city: address.city,
-              state: address.state,
-              pincode: address.pincode,
-              landmark: address.landmark,
-            },
-            deliverySchedule: {
-              date: selectedDate,
-              slot: selectedSlot,
-              instructions: instructions.trim(),
-            },
-            grandTotal: totalPrice,
-          }),
-        })
-      } catch (err) {
-        console.warn('Backend order sync note:', err)
+          body: JSON.stringify({ orderId: createdPaymentOrder.orderId, reason: 'User dismissed Razorpay modal' }),
+        }).catch(() => {})
+        setPaymentError('Payment was cancelled. Please try again or choose Pay After Installation.')
+      } else {
+        setPaymentError(err.message || 'Could not complete payment. Please try again.')
       }
-
-      onUpdateBookingDetails(fullBookingData)
-      onConfirm()
     } finally {
       setIsSubmitting(false)
     }
@@ -409,52 +524,100 @@ export default function Step4ReviewTime({
               Order Summary
             </h3>
 
-            {/* Device & Protector item with Product Image */}
-            <div className="flex items-start gap-4 bg-gray-50/90 p-4 rounded-2xl border border-gray-150">
-              {activeProtector?.image ? (
-                <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-white border border-gray-200/80 p-2 shrink-0 flex items-center justify-center relative overflow-hidden shadow-2xs">
-                  <Image
-                    src={activeProtector.image}
-                    alt={activeProtector.name || 'Product'}
-                    width={72}
-                    height={72}
-                    className="w-full h-full object-contain"
-                    unoptimized
-                  />
-                  <span className="absolute bottom-1 left-1 text-[8px] font-bold text-gray-400 bg-white/90 px-1 rounded border border-gray-200/60">
-                    OEM
-                  </span>
-                </div>
-              ) : (
-                <div className="w-16 h-16 rounded-2xl bg-blue-50 text-[#4361EE] flex items-center justify-center shrink-0">
-                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <rect x="5" y="2" width="14" height="20" rx="3" />
-                    <line x1="12" y1="18" x2="12.01" y2="18" />
-                  </svg>
-                </div>
-              )}
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 mb-1">
-                  <span className="text-[10px] font-bold uppercase tracking-wider bg-[#4361EE]/10 text-[#4361EE] px-2 py-0.5 rounded">
-                    {activeProtector?.categoryName || 'Accessory'}
-                  </span>
-                  {activeProtector?.sku && (
-                    <span className="text-[10px] font-mono font-medium text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded">
-                      {activeProtector.sku}
-                    </span>
-                  )}
-                </div>
-                <div className="text-sm font-bold text-gray-900 leading-snug line-clamp-2">
-                  {currentProtectorName}
-                </div>
-                <div className="text-xs font-medium text-gray-500 mt-0.5">
-                  For {currentPhoneName}
-                </div>
-                <div className="text-base font-extrabold text-[#4361EE] mt-1.5">
-                  ₹{totalPrice}
+            {/* Cart Items or Selected Protector */}
+            {hasCartItems ? (
+              <div className="space-y-3">
+                {cartItems.map((ci) => {
+                  const imgSrc =
+                    ci.image ||
+                    (Array.isArray(ci.images) && ci.images[0]) ||
+                    'https://res.cloudinary.com/cehmvz0u/image/upload/f_auto,q_auto/apexguard/product/6af9e6d09e7685f5efad4a40'
+                  return (
+                    <div key={ci.productId} className="flex items-start gap-3 bg-gray-50/90 p-3.5 rounded-2xl border border-gray-150">
+                      <div className="w-14 h-14 rounded-xl bg-white border border-gray-200/80 p-1.5 shrink-0 flex items-center justify-center">
+                        <Image
+                          src={imgSrc}
+                          alt={ci.name}
+                          width={52}
+                          height={52}
+                          className="w-full h-full object-contain"
+                          unoptimized
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold text-gray-900 line-clamp-2">{ci.name}</div>
+                        <div className="text-[11px] text-gray-500 mt-0.5">
+                          Qty: {ci.quantity} × ₹{ci.price}
+                        </div>
+                      </div>
+                      <div className="text-sm font-extrabold text-[#4361EE] shrink-0">
+                        ₹{ci.lineTotal.toLocaleString('en-IN')}
+                      </div>
+                    </div>
+                  )
+                })}
+                <div className="text-xs text-gray-500 space-y-1 pt-1 px-1">
+                  <div className="flex justify-between">
+                    <span>Subtotal</span>
+                    <span className="font-semibold text-gray-800">₹{baseSubtotal.toLocaleString('en-IN')}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>GST (18%)</span>
+                    <span className="font-semibold text-gray-800">₹{tax.toLocaleString('en-IN')}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Delivery &amp; Installation</span>
+                    <span className="font-semibold text-emerald-600">{deliveryFee === 0 ? 'FREE' : `₹${deliveryFee}`}</span>
+                  </div>
                 </div>
               </div>
-            </div>
+            ) : (
+              <div className="flex items-start gap-4 bg-gray-50/90 p-4 rounded-2xl border border-gray-150">
+                {activeProtector?.image ? (
+                  <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-white border border-gray-200/80 p-2 shrink-0 flex items-center justify-center relative overflow-hidden shadow-2xs">
+                    <Image
+                      src={activeProtector.image}
+                      alt={activeProtector.name || 'Product'}
+                      width={72}
+                      height={72}
+                      className="w-full h-full object-contain"
+                      unoptimized
+                    />
+                    <span className="absolute bottom-1 left-1 text-[8px] font-bold text-gray-400 bg-white/90 px-1 rounded border border-gray-200/60">
+                      OEM
+                    </span>
+                  </div>
+                ) : (
+                  <div className="w-16 h-16 rounded-2xl bg-blue-50 text-[#4361EE] flex items-center justify-center shrink-0">
+                    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <rect x="5" y="2" width="14" height="20" rx="3" />
+                      <line x1="12" y1="18" x2="12.01" y2="18" />
+                    </svg>
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 mb-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider bg-[#4361EE]/10 text-[#4361EE] px-2 py-0.5 rounded">
+                      {activeProtector?.categoryName || 'Accessory'}
+                    </span>
+                    {activeProtector?.sku && (
+                      <span className="text-[10px] font-mono font-medium text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded">
+                        {activeProtector.sku}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-sm font-bold text-gray-900 leading-snug line-clamp-2">
+                    {currentProtectorName}
+                  </div>
+                  <div className="text-xs font-medium text-gray-500 mt-0.5">
+                    For {currentPhoneName}
+                  </div>
+                  <div className="text-base font-extrabold text-[#4361EE] mt-1.5">
+                    ₹{totalPrice}
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Schedule selected */}
             <div className="border-t border-gray-100 pt-4">
@@ -483,6 +646,43 @@ export default function Step4ReviewTime({
               </p>
             </div>
 
+            {/* Payment Mode Selection */}
+            <div className="border-t border-gray-100 pt-4 space-y-2">
+              <span className="text-xs font-bold text-gray-500 uppercase tracking-wider block">
+                Payment Method
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPaymentMode('razorpay')}
+                  className={`p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                    paymentMode === 'razorpay'
+                      ? 'border-[#4361EE] bg-blue-50 text-[#4361EE]'
+                      : 'border-gray-200 bg-white text-gray-600'
+                  }`}
+                >
+                  💳 Pay Online (Razorpay)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaymentMode('cod')}
+                  className={`p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                    paymentMode === 'cod'
+                      ? 'border-[#4361EE] bg-blue-50 text-[#4361EE]'
+                      : 'border-gray-200 bg-white text-gray-600'
+                  }`}
+                >
+                  💵 Pay After Fitting
+                </button>
+              </div>
+            </div>
+
+            {paymentError && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
+                {paymentError}
+              </div>
+            )}
+
             {/* Total Price */}
             <div className="border-t border-gray-100 pt-4 flex justify-between items-baseline">
               <span className="text-base font-bold text-gray-900">Total Payable</span>
@@ -503,11 +703,11 @@ export default function Step4ReviewTime({
               {isSubmitting ? (
                 <>
                   <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  <span>Confirming Booking...</span>
+                  <span>{paymentMode === 'razorpay' ? 'Processing Razorpay...' : 'Confirming Booking...'}</span>
                 </>
               ) : (
                 <>
-                  <span>Confirm & Book Installation</span>
+                  <span>{paymentMode === 'razorpay' ? `Pay ₹${totalPrice} & Book` : 'Confirm & Book Installation'}</span>
                   <svg width="18" height="18" viewBox="0 0 16 16" fill="none">
                     <path
                       d="M3.5 8.5L6.5 11.5L12.5 5.5"

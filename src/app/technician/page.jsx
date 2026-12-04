@@ -1,418 +1,393 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import Link from 'next/link'
+import { useAuth } from '../_context/AuthContext'
 
-const JOBS = [
-  {
-    id: 'SP-1042',
-    status: 'in-progress',
-    statusLabel: 'IN PROGRESS',
-    slot: '11:00 AM - 12:00 PM',
-    payout: '₹99',
-    device: 'Samsung Galaxy S24',
-    protector: 'Glass',
-    address: 'Flat 402, Blossom Heights, Sector 12, Kharghar',
-    customer: 'Aditya Sen',
-    phone: '+91 98765 43210',
-    type: 'active',
-  },
-  {
-    id: 'SP-1045',
-    status: 'assigned',
-    statusLabel: 'ASSIGNED',
-    slot: '02:00 PM - 03:00 PM',
-    payout: '₹99',
-    device: 'iPhone 15 Pro Max',
-    protector: 'Privacy Glass',
-    address: 'H-202, Royal Palms Garden, Sector 4, Kharghar',
-    customer: 'Sneha Reddy',
-    phone: '+91 98201 12345',
-    type: 'active',
-  },
-  {
-    id: 'SP-1049',
-    status: 'assigned',
-    statusLabel: 'ASSIGNED',
-    slot: '04:30 PM - 05:30 PM',
-    payout: '₹120',
-    device: 'Pixel 8',
-    protector: 'Matte Film',
-    address: 'Flat 1204, City Villa, Sector 6, Kharghar East',
-    customer: 'Kabir Malhotra',
-    phone: '+91 98334 98765',
-    type: 'active',
-  },
-  {
-    id: 'SP-1052',
-    status: 'upcoming',
-    statusLabel: 'SCHEDULED',
-    slot: 'Tomorrow, 10:00 AM - 11:00 AM',
-    payout: '₹99',
-    device: 'OnePlus 12',
-    protector: 'Tempered Glass',
-    address: 'B-301, Greenwood Estate, Vashi',
-    customer: 'Pooja Nair',
-    phone: '+91 99887 65432',
-    type: 'upcoming',
-  },
-  {
-    id: 'SP-1038',
-    status: 'completed',
-    statusLabel: 'COMPLETED',
-    slot: 'Yesterday, 04:00 PM',
-    payout: '₹99',
-    device: 'Samsung Galaxy S23',
-    protector: 'Glass',
-    address: 'Seawoods Sector 40, Navi Mumbai',
-    customer: 'Rohan Deshmukh',
-    phone: '+91 98112 34567',
-    type: 'completed',
-  },
-]
+const BACKEND_URL = process.env.NEXT_PUBLIC_BACKENDURL || 'http://localhost:4000'
+
+const STATUS_BADGE = {
+  assigned: { label: 'ASSIGNED', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
+  picked_up: { label: 'PICKED UP', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+  out_for_delivery: { label: 'OUT FOR DELIVERY', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
+  delivered: { label: 'COMPLETED', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  cancelled: { label: 'CANCELLED', cls: 'bg-red-50 text-red-700 border-red-200' },
+}
 
 export default function TechnicianDashboard() {
+  const { user, loading: authLoading } = useAuth()
   const [onDuty, setOnDuty] = useState(true)
-  const [activeTab, setActiveTab] = useState('active') // 'active' | 'upcoming' | 'completed'
-  const [navTab, setNavTab] = useState('jobs') // 'jobs' | 'earnings' | 'alerts'
+  const [activeTab, setActiveTab] = useState('assigned') // 'assigned' | 'inProgress' | 'completed'
+  const [navTab, setNavTab] = useState('jobs') // 'jobs' | 'earnings'
+  const [orders, setOrders] = useState([])
+  const [loadingOrders, setLoadingOrders] = useState(true)
+  const [error, setError] = useState('')
 
-  const filteredJobs = JOBS.filter((job) => job.type === activeTab)
+  useEffect(() => {
+    const t = setTimeout(() => {
+      try {
+        const savedDuty = localStorage.getItem('screencare_tech_duty')
+        if (savedDuty === 'false') setOnDuty(false)
+      } catch {}
+    }, 0)
+    return () => clearTimeout(t)
+  }, [])
+
+  const toggleDuty = () => {
+    setOnDuty((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem('screencare_tech_duty', String(next))
+      } catch {}
+      return next
+    })
+  }
+
+  const isAuthorized = Boolean(user && (user.role === 'technician' || user.role === 'admin'))
+
+  const fetchMyOrders = useCallback(async () => {
+    if (!isAuthorized) return
+    try {
+      setLoadingOrders(true)
+      setError('')
+      const res = await fetch(`${BACKEND_URL}/delivery/my-orders?limit=50`, {
+        method: 'GET',
+        credentials: 'include',
+        cache: 'no-store',
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        throw new Error(json.error || 'Failed to load assigned jobs')
+      }
+      setOrders(Array.isArray(json.data) ? json.data : [])
+    } catch (err) {
+      setError(err.message || 'Could not load jobs')
+    } finally {
+      setLoadingOrders(false)
+    }
+  }, [isAuthorized])
+
+  useEffect(() => {
+    if (!authLoading && isAuthorized) {
+      const t = setTimeout(fetchMyOrders, 0)
+      return () => clearTimeout(t)
+    }
+    if (!authLoading && !isAuthorized) {
+      const t = setTimeout(() => setLoadingOrders(false), 0)
+      return () => clearTimeout(t)
+    }
+  }, [authLoading, isAuthorized, fetchMyOrders])
+
+  const grouped = useMemo(() => {
+    const assigned = orders
+    const inProgress = []
+    const completed = []
+    for (const o of orders) {
+      const ds = o.deliveryStatus || 'assigned'
+      if (ds === 'delivered' || o.orderStatus === 'delivered') {
+        completed.push(o)
+      } else if (ds === 'picked_up' || ds === 'out_for_delivery') {
+        inProgress.push(o)
+      }
+    }
+    return { assigned, inProgress, completed }
+  }, [orders])
+
+  const filteredJobs = grouped[activeTab] || []
+  const totalCompletedRevenue = useMemo(
+    () => grouped.completed.reduce((sum, o) => sum + (o.grandTotal || 0), 0),
+    [grouped.completed]
+  )
+
+  const initials = (user?.name || 'TC')
+    .split(' ')
+    .filter(Boolean)
+    .map((p) => p[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase()
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="w-8 h-8 border-3 border-blue-200 border-t-[#4361EE] rounded-full animate-spin" />
+      </div>
+    )
+  }
+
+  if (!isAuthorized) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center p-6 text-center space-y-4">
+        <div className="w-14 h-14 rounded-2xl bg-blue-50 text-[#4361EE] flex items-center justify-center text-2xl font-bold">
+          🛠️
+        </div>
+        <h1 className="text-xl font-extrabold text-gray-900 m-0">Technician Portal</h1>
+        <p className="text-sm text-gray-500 max-w-xs m-0">
+          {user
+            ? 'Your account does not have technician access. Please sign in with a technician account.'
+            : 'Please sign in with your technician account to view and update assigned installations.'}
+        </p>
+        <Link
+          href="/login?next=/technician"
+          className="px-6 py-3 rounded-xl bg-[#4361EE] text-white text-sm font-bold no-underline hover:bg-[#3451de]"
+        >
+          Sign In as Technician
+        </Link>
+      </div>
+    )
+  }
 
   return (
     <div className="flex flex-col min-h-screen bg-gray-50/50">
-      {/* ── 1. Top Bar: Profile & Duty Toggle ── */}
+      {/* Top Bar */}
       <header className="bg-white border-b border-gray-100 px-5 py-4 flex items-center justify-between sticky top-0 z-30 shadow-xs">
         <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-white font-bold text-sm flex items-center justify-center overflow-hidden shadow-xs ring-2 ring-blue-100">
-            <span>RS</span>
+          <div className="w-11 h-11 rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-white font-bold text-sm flex items-center justify-center shadow-xs ring-2 ring-blue-100">
+            <span>{initials}</span>
           </div>
           <div>
             <span className="text-[11px] font-medium text-gray-400 block leading-tight">
-              Welcome back,
+              Technician Portal
             </span>
             <strong className="text-sm font-bold text-gray-900 block leading-tight mt-0.5">
-              Rahul Sharma
+              {user.name}
             </strong>
           </div>
         </div>
 
-        {/* Duty Status Switch */}
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold text-gray-600">Duty</span>
-          <button
-            type="button"
-            onClick={() => setOnDuty(!onDuty)}
-            className={`w-12 h-6.5 rounded-full p-0.5 transition-colors cursor-pointer border-none flex items-center ${
-              onDuty ? 'bg-emerald-500' : 'bg-gray-300'
+        {/* On Duty / Off Duty Switch */}
+        <button
+          type="button"
+          role="switch"
+          aria-checked={onDuty}
+          onClick={toggleDuty}
+          className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold border cursor-pointer transition-colors ${
+            onDuty
+              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+              : 'bg-gray-100 text-gray-600 border-gray-200'
+          }`}
+        >
+          <span>{onDuty ? 'On Duty' : 'Off Duty'}</span>
+          <span
+            className={`w-8 h-4.5 rounded-full p-0.5 flex items-center transition-colors ${
+              onDuty ? 'bg-emerald-500 justify-end' : 'bg-gray-400 justify-start'
             }`}
-            aria-label="Toggle Duty Status"
           >
-            <div
-              className={`w-5.5 h-5.5 rounded-full bg-white shadow-md transform transition-transform ${
-                onDuty ? 'translate-x-5.5' : 'translate-x-0'
-              }`}
-            />
-          </button>
-        </div>
+            <span className="w-3.5 h-3.5 rounded-full bg-white shadow-xs" />
+          </span>
+        </button>
       </header>
 
-      {/* ── Main Scrollable Content ── */}
-      <main className="flex-1 p-5 pb-8 overflow-y-auto">
-        {navTab === 'jobs' && (
-          <>
-            {/* ── 2. Top Stats Row (Assigned, In Progress, Completed) ── */}
-            <div className="grid grid-cols-3 gap-3 mb-6">
-              {/* Assigned */}
-              <div className="bg-[#f0f4ff] rounded-xl p-3.5 text-center border border-blue-100/60 shadow-2xs">
-                <span className="text-xs font-semibold text-gray-500 block mb-1">Assigned</span>
-                <span className="text-2xl font-black text-[#2563EB]">3</span>
-              </div>
-
-              {/* In Progress */}
-              <div className="bg-[#fff9eb] rounded-xl p-3.5 text-center border border-amber-100/80 shadow-2xs">
-                <span className="text-xs font-semibold text-gray-500 block mb-1">In Progress</span>
-                <span className="text-2xl font-black text-[#F59E0B]">1</span>
-              </div>
-
-              {/* Completed */}
-              <div className="bg-[#ecfdf5] rounded-xl p-3.5 text-center border border-emerald-100/80 shadow-2xs">
-                <span className="text-xs font-semibold text-gray-500 block mb-1">Completed</span>
-                <span className="text-2xl font-black text-[#10B981]">4</span>
-              </div>
-            </div>
-
-            {/* ── 3. Section Title & Date ── */}
-            <div className="mb-4">
-              <h1 className="text-xl font-extrabold text-gray-900 tracking-tight">
-                Assigned Jobs
-              </h1>
-              <p className="text-xs text-gray-400 mt-0.5 font-medium">
-                Today: Wednesday, Oct 28
-              </p>
-            </div>
-
-            {/* ── 4. Filter Pills ── */}
-            <div className="flex bg-gray-100/90 p-1 rounded-xl gap-1 mb-5 text-xs font-semibold">
-              <button
-                type="button"
-                onClick={() => setActiveTab('active')}
-                className={`flex-1 py-2 rounded-lg transition-all cursor-pointer border-none text-center ${
-                  activeTab === 'active'
-                    ? 'bg-white text-gray-900 shadow-xs font-bold'
-                    : 'text-gray-500 hover:text-gray-800 bg-transparent'
-                }`}
+      {navTab === 'jobs' ? (
+        <main className="p-4 space-y-4 flex-1">
+          {!user?.phone?.trim() && (
+            <div
+              role="alert"
+              className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs flex items-center justify-between gap-3"
+            >
+              <span>
+                ⚠️ No contact number saved. You will <strong>not receive notifications</strong> for new jobs.
+              </span>
+              <Link
+                href="/technician/profile"
+                className="shrink-0 px-2.5 py-1.5 rounded-lg bg-amber-600 text-white font-bold no-underline text-[11px]"
               >
-                Active (3)
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('upcoming')}
-                className={`flex-1 py-2 rounded-lg transition-all cursor-pointer border-none text-center ${
-                  activeTab === 'upcoming'
-                    ? 'bg-white text-gray-900 shadow-xs font-bold'
-                    : 'text-gray-500 hover:text-gray-800 bg-transparent'
-                }`}
-              >
-                Upcoming
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('completed')}
-                className={`flex-1 py-2 rounded-lg transition-all cursor-pointer border-none text-center ${
-                  activeTab === 'completed'
-                    ? 'bg-white text-gray-900 shadow-xs font-bold'
-                    : 'text-gray-500 hover:text-gray-800 bg-transparent'
-                }`}
-              >
-                Completed
-              </button>
+                Add No.
+              </Link>
             </div>
+          )}
+          {!onDuty && (
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold text-center">
+              You are currently Off Duty. Toggle On Duty to receive new installation jobs.
+            </div>
+          )}
 
-            {/* ── 5. Job Cards ── */}
-            <div className="space-y-4">
-              {filteredJobs.length === 0 ? (
-                <div className="text-center py-12 bg-white rounded-2xl border border-gray-100 p-6">
-                  <p className="text-sm text-gray-400">No jobs found in this tab.</p>
-                </div>
-              ) : (
-                filteredJobs.map((job) => {
-                  const isInProgress = job.status === 'in-progress'
+          {/* Summary Strip: Assigned | In Progress | Completed (non-clickable) */}
+          <div className="grid grid-cols-3 gap-2.5">
+            <div className="bg-white rounded-2xl border border-gray-200/80 p-3 text-center">
+              <div className="text-lg font-extrabold text-[#4361EE]">{grouped.assigned.length}</div>
+              <div className="text-[11px] font-semibold text-gray-500">Assigned</div>
+            </div>
+            <div className="bg-white rounded-2xl border border-gray-200/80 p-3 text-center">
+              <div className="text-lg font-extrabold text-amber-600">{grouped.inProgress.length}</div>
+              <div className="text-[11px] font-semibold text-gray-500">In Progress</div>
+            </div>
+            <div className="bg-white rounded-2xl border border-gray-200/80 p-3 text-center">
+              <div className="text-lg font-extrabold text-emerald-600">{grouped.completed.length}</div>
+              <div className="text-[11px] font-semibold text-gray-500">Completed</div>
+            </div>
+          </div>
 
-                  return (
-                    <div
-                      key={job.id}
-                      className={`bg-white rounded-2xl p-4.5 transition-all shadow-xs ${
-                        isInProgress
-                          ? 'border-2 border-amber-400 shadow-amber-100/50'
-                          : 'border border-gray-200/90'
-                      }`}
-                    >
-                      {/* Top Job Header: Status Tag & ID */}
-                      <div className="flex items-center justify-between pb-3 mb-3 border-b border-gray-100">
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className={`w-2 h-2 rounded-full ${
-                              isInProgress
-                                ? 'bg-amber-500 animate-pulse'
-                                : job.status === 'completed'
-                                ? 'bg-emerald-500'
-                                : 'bg-[#2563EB]'
-                            }`}
-                          />
-                          <span
-                            className={`text-xs font-black tracking-wide uppercase ${
-                              isInProgress
-                                ? 'text-amber-600'
-                                : job.status === 'completed'
-                                ? 'text-emerald-600'
-                                : 'text-[#2563EB]'
-                            }`}
-                          >
-                            {job.statusLabel}
-                          </span>
-                        </div>
+          {/* Filter Tabs */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex bg-gray-100 p-1 rounded-xl gap-1 flex-1">
+              {[
+                { key: 'assigned', label: `Assigned (${grouped.assigned.length})` },
+                { key: 'inProgress', label: `In Progress (${grouped.inProgress.length})` },
+                { key: 'completed', label: `Completed (${grouped.completed.length})` },
+              ].map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  onClick={() => setActiveTab(t.key)}
+                  className={`flex-1 py-1.5 rounded-lg text-xs font-bold border-none cursor-pointer transition-all ${
+                    activeTab === t.key
+                      ? 'bg-white text-[#4361EE] shadow-2xs'
+                      : 'bg-transparent text-gray-500'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={fetchMyOrders}
+              className="px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-bold text-gray-600 hover:bg-gray-50 cursor-pointer"
+            >
+              ↻
+            </button>
+          </div>
 
-                        <span className="text-xs font-bold text-gray-600">
-                          #{job.id}
-                        </span>
-                      </div>
+          {error && (
+            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-700">
+              {error}
+            </div>
+          )}
 
-                      {/* Slot & Payout */}
-                      <div className="flex items-center justify-between mb-3">
-                        <div>
-                          <span className="text-[11px] text-gray-400 font-medium block">
-                            Appointment Slot
-                          </span>
-                          <div className="flex items-center gap-1.5 text-sm font-bold text-gray-900 mt-0.5">
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-gray-400">
-                              <circle cx="12" cy="12" r="10" />
-                              <polyline points="12 6 12 12 16 14" />
-                            </svg>
-                            <span>{job.slot}</span>
-                          </div>
-                        </div>
+          {loadingOrders ? (
+            <div className="py-12 text-center text-sm text-gray-400">Loading assigned jobs...</div>
+          ) : filteredJobs.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-gray-200/80 p-8 text-center text-sm text-gray-500">
+              No {activeTab} jobs assigned right now.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filteredJobs.map((order) => {
+                const badge = STATUS_BADGE[order.deliveryStatus] || STATUS_BADGE.assigned
+                const firstItem = order.items?.[0]
+                const totalQty = (order.items || []).reduce((s, i) => s + (i.quantity || 1), 0)
+                const addr = order.shippingAddress || {}
 
-                        <div className="text-right">
-                          <span className="text-[11px] text-gray-400 font-medium block">
-                            Payout
-                          </span>
-                          <span className="text-base font-extrabold text-emerald-600">
-                            {job.payout}
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Device & Protector */}
-                      <div className="flex items-center gap-2 text-xs font-semibold text-gray-800 mb-2">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-blue-500">
-                          <rect x="5" y="2" width="14" height="20" rx="3" />
-                          <line x1="12" y1="18" x2="12.01" y2="18" />
-                        </svg>
-                        <span>{job.device} · <span className="text-gray-500">{job.protector}</span></span>
-                      </div>
-
-                      {/* Address */}
-                      <div className="flex items-start gap-2 text-xs text-gray-500 mb-4 leading-relaxed">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-gray-400 shrink-0 mt-0.5">
-                          <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
-                          <circle cx="12" cy="10" r="3" />
-                        </svg>
-                        <span className="line-clamp-2">{job.address}</span>
-                      </div>
-
-                      {/* Action Button */}
-                      <Link
-                        href={`/technician/${job.id}`}
-                        className={`w-full py-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 no-underline transition-all shadow-xs ${
-                          isInProgress
-                            ? 'bg-[#F59E0B] hover:bg-[#d97706] text-white shadow-amber-200/50'
-                            : job.status === 'completed'
-                            ? 'bg-gray-100 hover:bg-gray-200 text-gray-800'
-                            : 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-blue-200/50'
-                        }`}
+                return (
+                  <div
+                    key={order._id}
+                    className="bg-white rounded-2xl border border-gray-200/90 p-4 shadow-2xs space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-xs font-extrabold text-[#4361EE]">
+                        #{order.orderNumber}
+                      </span>
+                      <span
+                        className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border ${badge.cls}`}
                       >
-                        <span>{isInProgress ? 'Resume Job Details' : 'View Job Details'}</span>
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                          <line x1="5" y1="12" x2="19" y2="12" />
-                          <polyline points="12 5 19 12 12 19" />
-                        </svg>
+                        {badge.label}
+                      </span>
+                    </div>
+
+                    <div>
+                      <div className="text-sm font-bold text-gray-900">
+                        {firstItem?.productNameSnapshot || 'Screen Protector Installation'}
+                        {order.items?.length > 1 ? ` +${order.items.length - 1} more` : ''}
+                      </div>
+                      <div className="text-xs text-gray-500 mt-0.5">
+                        Qty: {totalQty} · Order Total: ₹{(order.grandTotal || 0).toLocaleString('en-IN')} (
+                        {order.paymentStatus === 'paid' ? 'Paid Online' : 'COD'})
+                      </div>
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {order.freeSticker?.stickerId && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            🎁 Sticker: {order.freeSticker.name} (FREE)
+                          </span>
+                        )}
+                        {(order.items || []).some((it) => {
+                          const txt = `${it.productNameSnapshot || ''} ${it.skuSnapshot || ''} ${it.productId?.categoryId?.name || ''}`.toLowerCase()
+                          return txt.includes('decorate') || txt.includes('dmk-')
+                        }) ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
+                            ✨ Decorate Me Kit Included
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-gray-100 text-gray-500">
+                            Decorate Me Kit: Not available
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="bg-slate-50 rounded-xl p-3 text-xs space-y-1">
+                      <div className="font-bold text-gray-900">
+                        {addr.name || order.userId?.name || 'Customer'} · {addr.phone || ''}
+                      </div>
+                      <div className="text-gray-600 leading-snug">
+                        {[addr.addressLine1, addr.addressLine2, addr.city, addr.state, addr.pincode]
+                          .filter(Boolean)
+                          .join(', ')}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-1">
+                      {addr.phone && (
+                        <a
+                          href={`tel:${addr.phone}`}
+                          className="px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white text-xs font-bold text-gray-700 hover:bg-gray-50 no-underline"
+                        >
+                          📞 Call
+                        </a>
+                      )}
+                      <Link
+                        href={`/technician/${order._id}`}
+                        className="flex-1 py-2.5 px-4 rounded-xl bg-[#4361EE] hover:bg-[#3451de] text-white text-xs font-bold text-center no-underline"
+                      >
+                        Open Job Flow →
                       </Link>
                     </div>
-                  )
-                })
-              )}
+                  </div>
+                )
+              })}
             </div>
-          </>
-        )}
-
-        {/* ── Earnings Tab ── */}
-        {navTab === 'earnings' && (
-          <div className="space-y-5 animate-fadeIn">
-            <h2 className="text-xl font-extrabold text-gray-900">Your Earnings</h2>
-            <div className="bg-gradient-to-br from-blue-600 to-indigo-700 text-white rounded-2xl p-6 shadow-md">
-              <span className="text-xs text-blue-200 font-medium">Today&apos;s Total Payout</span>
-              <h3 className="text-3xl font-extrabold mt-1">₹396</h3>
-              <p className="text-xs text-blue-200/90 mt-2">4 installations completed today</p>
+          )}
+        </main>
+      ) : (
+        <main className="p-4 space-y-4 flex-1">
+          <div className="bg-white rounded-2xl border border-gray-200 p-6 text-center space-y-2">
+            <span className="text-xs font-bold uppercase tracking-wider text-gray-400">
+              Completed Order Value
+            </span>
+            <div className="text-3xl font-black text-[#4361EE]">
+              ₹{totalCompletedRevenue.toLocaleString('en-IN')}
             </div>
-
-            <div className="bg-white rounded-2xl border border-gray-200 p-4 shadow-xs space-y-3">
-              <h4 className="text-sm font-bold text-gray-900">This Week Breakdown</h4>
-              <div className="flex justify-between text-xs py-1.5 border-b border-gray-100">
-                <span className="text-gray-500">Base Installations (18 jobs)</span>
-                <span className="font-semibold text-gray-900">₹1,782</span>
-              </div>
-              <div className="flex justify-between text-xs py-1.5 border-b border-gray-100">
-                <span className="text-gray-500">Speed Incentives (&lt;45 min)</span>
-                <span className="font-semibold text-emerald-600">+₹240</span>
-              </div>
-              <div className="flex justify-between text-xs py-1.5 font-bold">
-                <span className="text-gray-900">Weekly Payout Balance</span>
-                <span className="text-emerald-600 text-sm">₹2,022</span>
-              </div>
-            </div>
+            <p className="text-xs text-gray-500 m-0">
+              Across {grouped.completed.length} completed installation{grouped.completed.length === 1 ? '' : 's'}
+            </p>
           </div>
-        )}
+        </main>
+      )}
 
-        {/* ── Alerts Tab ── */}
-        {navTab === 'alerts' && (
-          <div className="space-y-4 animate-fadeIn">
-            <h2 className="text-xl font-extrabold text-gray-900">Operational Alerts</h2>
-            <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl flex gap-3">
-              <span className="text-lg">⚡</span>
-              <div>
-                <strong className="text-xs font-bold text-amber-900 block">Upcoming Appointment Window</strong>
-                <p className="text-xs text-amber-800 mt-1">
-                  Job #SP-1042 appointment starts in 20 minutes at Kharghar.
-                </p>
-              </div>
-            </div>
-            <div className="p-4 bg-blue-50 border border-blue-200 rounded-2xl flex gap-3">
-              <span className="text-lg">📦</span>
-              <div>
-                <strong className="text-xs font-bold text-blue-900 block">Inventory Replenishment Ready</strong>
-                <p className="text-xs text-blue-800 mt-1">
-                  Pick up 5x Galaxy S24 Tempered Glass units from the Kharghar Hub before 6:00 PM.
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
-      </main>
-
-      {/* ── 6. Fixed Bottom Navigation Bar ── */}
-      <footer className="fixed bottom-0 w-full max-w-md bg-white border-t border-gray-200 px-6 py-2.5 flex items-center justify-around z-40 shadow-lg">
-        {/* Jobs Tab */}
+      {/* Bottom Navigation */}
+      <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md bg-white border-t border-gray-200 flex z-40">
         <button
           type="button"
           onClick={() => setNavTab('jobs')}
-          className={`flex flex-col items-center gap-1 bg-transparent border-none cursor-pointer p-0 transition-colors ${
-            navTab === 'jobs' ? 'text-[#2563EB]' : 'text-gray-400 hover:text-gray-600'
+          className={`flex-1 py-3 text-xs font-bold border-none bg-transparent cursor-pointer ${
+            navTab === 'jobs' ? 'text-[#4361EE]' : 'text-gray-500'
           }`}
         >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <line x1="8" y1="6" x2="21" y2="6" />
-            <line x1="8" y1="12" x2="21" y2="12" />
-            <line x1="8" y1="18" x2="21" y2="18" />
-            <line x1="3" y1="6" x2="3.01" y2="6" />
-            <line x1="3" y1="12" x2="3.01" y2="12" />
-            <line x1="3" y1="18" x2="3.01" y2="18" />
-          </svg>
-          <span className="text-[11px] font-semibold">Jobs</span>
+          🛠️ My Jobs
         </button>
-
-        {/* Earnings Tab */}
-        <button
-          type="button"
-          onClick={() => setNavTab('earnings')}
-          className={`flex flex-col items-center gap-1 bg-transparent border-none cursor-pointer p-0 transition-colors ${
-            navTab === 'earnings' ? 'text-[#2563EB]' : 'text-gray-400 hover:text-gray-600'
-          }`}
+        <Link
+          href="/technician/earnings"
+          className="flex-1 py-3 text-xs font-bold text-center text-gray-500 hover:text-[#4361EE] no-underline"
         >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
-          </svg>
-          <span className="text-[11px] font-semibold">Earnings</span>
-        </button>
-
-        {/* Alerts Tab */}
-        <button
-          type="button"
-          onClick={() => setNavTab('alerts')}
-          className={`flex flex-col items-center gap-1 bg-transparent border-none cursor-pointer p-0 transition-colors relative ${
-            navTab === 'alerts' ? 'text-[#2563EB]' : 'text-gray-400 hover:text-gray-600'
-          }`}
+          💰 Earnings
+        </Link>
+        <Link
+          href="/technician/profile"
+          className="flex-1 py-3 text-xs font-bold text-center text-gray-500 hover:text-[#4361EE] no-underline"
         >
-          <div className="relative">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-              <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-            </svg>
-            <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-red-500 ring-2 ring-white" />
-          </div>
-          <span className="text-[11px] font-semibold">Alerts</span>
-        </button>
-      </footer>
+          👤 Profile
+        </Link>
+      </nav>
     </div>
   )
 }
-

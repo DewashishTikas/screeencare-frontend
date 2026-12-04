@@ -1,19 +1,57 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import Image from 'next/image'
-import customerImg from '/public/hero-page.webp'
 import { useAuth } from '../_context/AuthContext'
+
+const CAROUSEL_IMAGES = [
+  { src: '/carousal1.webp', alt: 'Doorstep screen protector installation' },
+  { src: '/carousal2.webp', alt: 'Precision tempered glass alignment' },
+  { src: '/carousal3.webp', alt: 'Protective flip covers and mobile accessories' },
+]
 
 export default function HeroSection() {
   const router = useRouter()
   const { user } = useAuth()
-  const [isBusinessModalOpen, setIsBusinessModalOpen] = useState(false)
   const [isCheckingAuth, setIsCheckingAuth] = useState(false)
   const [toastMessage, setToastMessage] = useState(null)
+  const [toastTitle, setToastTitle] = useState('Please Sign In')
+  const [activeSlide, setActiveSlide] = useState(0)
+  const [isOfferOn, setIsOfferOn] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    const checkOffer = async () => {
+      try {
+        const backendUrl = process.env.NEXT_PUBLIC_BACKENDURL || 'http://localhost:4000'
+        const res = await fetch(`${backendUrl}/offers/active`, {
+          credentials: 'include',
+          cache: 'no-store',
+        })
+        if (!res.ok) return
+        const json = await res.json().catch(() => ({}))
+        if (active && json?.isOfferOn) {
+          setIsOfferOn(true)
+        }
+      } catch {
+        // Ignore errors; hide Explore Stickers when offer check fails
+      }
+    }
+    checkOffer()
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setActiveSlide((prev) => (prev + 1) % CAROUSEL_IMAGES.length)
+    }, 3500)
+    return () => clearInterval(timer)
+  }, [])
 
   const handleIndividualClick = async () => {
     try {
@@ -29,14 +67,27 @@ export default function HeroSection() {
 
       if (res.ok) {
         const userData = await res.json()
+        if (userData?.hasBusinessAccount) {
+          setToastTitle('Business Account Only')
+          setToastMessage('Business and Individual accounts are separate. Please prepare your Business plan first or sign in with an Individual account.')
+          setTimeout(() => {
+            setToastMessage(null)
+            router.push('/business')
+          }, 2200)
+          return
+        }
         if (userData && (userData.email || userData.name || userData.role)) {
           // User is authenticated -> show booking section step 1 for individual
+          if (typeof window !== 'undefined') {
+            localStorage.setItem('screencare_order_type', 'consumer')
+          }
           router.push('/book?step=1')
           return
         }
       }
 
       // Not logged in -> show toast and redirect to login page
+      setToastTitle('Please Sign In')
       setToastMessage('Please log in to continue with your booking.')
       setTimeout(() => {
         router.push('/login?redirect=/book?step=1&message=' + encodeURIComponent('Please sign in to proceed with your booking.'))
@@ -64,35 +115,16 @@ export default function HeroSection() {
           viewport={{ once: true, amount: 0.3 }}
           transition={{ duration: 0.7, ease: 'easeOut' }}
         >
-          {/* Badges & Tagline */}
-          <div className="flex flex-wrap items-center gap-2.5 mb-6">
-            <motion.div
-              className="inline-flex items-center gap-2 bg-blue-50 border border-blue-200/80 rounded-3xl px-3.5 py-1.5 text-[13px] font-semibold text-[#4361EE] w-fit shadow-xs"
-              initial={{ opacity: 0, y: -10 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ duration: 0.5, delay: 0.2 }}
-            >
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span>⚡ Doorstep in Under 1 Hour</span>
-            </motion.div>
-
-            <motion.div
-              className="inline-flex items-center gap-1.5 bg-white border border-gray-200/80 rounded-3xl px-3.5 py-1.5 text-[12px] font-semibold text-gray-700 w-fit shadow-xs"
-              initial={{ opacity: 0, y: -10 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ duration: 0.5, delay: 0.3 }}
-            >
-              <span>🛡️ Guard it, Style it, Love it</span>
-            </motion.div>
-          </div>
-
           {/* Heading */}
-          <h1 className="text-[44px] max-md:text-[34px] max-sm:text-[28px] font-bold leading-[1.15] tracking-tight text-gray-900 mb-5 font-heading">
+          <h1 className="text-[44px] max-md:text-[34px] max-sm:text-[28px] font-bold leading-[1.15] tracking-tight text-gray-900 mb-3 font-heading">
             A screen protector,<br />
             fitted at your doorstep.
           </h1>
+
+          {/* Big Tagline Below Heading */}
+          <p className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#4361EE] mb-4 font-heading">
+            Guard it, Style it, Love it
+          </p>
 
           {/* Description */}
           <p className="text-base leading-relaxed text-gray-500 mb-7 max-w-[420px]">
@@ -100,9 +132,9 @@ export default function HeroSection() {
             get certified professional installation at your doorstep within 60 minutes.
           </p>
 
-          {/* Buttons: For Individual & For Business with icons */}
+          {/* Buttons: For Individual, For Business & Explore Stickers (when offer is ON) */}
           <motion.div
-            className="flex items-center gap-3.5 mb-9 max-sm:flex-col max-sm:items-stretch"
+            className="flex flex-wrap items-center gap-3.5 mb-9 max-sm:flex-col max-sm:items-stretch"
             initial={{ opacity: 0, y: 20 }}
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true }}
@@ -130,17 +162,32 @@ export default function HeroSection() {
             </button>
 
             {/* For Business Button */}
-            <button
-              type="button"
-              onClick={() => setIsBusinessModalOpen(true)}
-              className="inline-flex items-center justify-center gap-2.5 px-6 py-3.5 bg-white text-gray-800 border border-gray-300 hover:border-gray-400 hover:bg-gray-50 rounded-3xl text-sm font-semibold shadow-xs hover:-translate-y-0.5 transition-all cursor-pointer"
+            <Link
+              href="/business"
+              onClick={() => {
+                if (typeof window !== 'undefined') {
+                  localStorage.setItem('screencare_order_type', 'business')
+                }
+              }}
+              className="inline-flex items-center justify-center gap-2.5 px-6 py-3.5 bg-white text-gray-800 border border-gray-300 hover:border-gray-400 hover:bg-gray-50 rounded-3xl text-sm font-semibold shadow-xs hover:-translate-y-0.5 transition-all cursor-pointer no-underline"
             >
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <rect x="2" y="7" width="20" height="14" rx="2" ry="2" />
                 <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
               </svg>
               <span>For Business</span>
-            </button>
+            </Link>
+
+            {/* Explore Stickers Button (shown only when offer is ON) */}
+            {isOfferOn && (
+              <Link
+                href="/offers"
+                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white rounded-3xl text-sm font-semibold shadow-sm hover:-translate-y-0.5 transition-all no-underline"
+              >
+                <span>✨</span>
+                <span>Explore Stickers</span>
+              </Link>
+            )}
           </motion.div>
 
           {/* Features */}
@@ -174,119 +221,70 @@ export default function HeroSection() {
           viewport={{ once: true, amount: 0.3 }}
           transition={{ duration: 0.7, ease: 'easeOut', delay: 0.15 }}
         >
-          <div className="rounded-2xl overflow-hidden shadow-[0_8px_30px_rgba(0,0,0,0.08)] bg-white p-4">
-            <Image
-              src={customerImg}
-              alt="Technician installing screen protector on phone"
-              className="w-full h-auto block object-cover rounded-xl"
-              priority
-            />
-          </div>
+          <div className="rounded-2xl overflow-hidden shadow-[0_8px_30px_rgba(0,0,0,0.08)] bg-white">
+            <div className="relative w-full h-[400px] sm:h-[520px] overflow-hidden bg-white group">
+              <motion.div
+                className="flex h-full w-full"
+                animate={{ x: `-${activeSlide * 100}%` }}
+                transition={{ duration: 0.55, ease: [0.25, 0.8, 0.25, 1] }}
+              >
+                {CAROUSEL_IMAGES.map((img, idx) => (
+                  <div
+                    key={img.src}
+                    className={`relative min-w-full h-full shrink-0`}
+                  >
+                    <div className="relative w-full h-full rounded-xl overflow-hidden">
+                      <Image
+                        src={img.src}
+                        alt={img.alt}
+                        fill
+                        sizes="(max-width: 768px) 100vw, 600px"
+                        className="object-fill"
+                        priority={idx === 0}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </motion.div>
 
-          <motion.div
-            className="grid grid-cols-2 gap-3"
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.5, delay: 0.5 }}
-          >
-            <Link
-              href="/book?step=1"
-              className="bg-white border border-gray-200 rounded-xl p-4 px-5 flex flex-col gap-1 hover:shadow-md transition-shadow cursor-pointer no-underline text-inherit"
-            >
-              <span className="text-xs text-gray-400">From selection to booking</span>
-              <strong className="text-sm font-semibold text-gray-900">A simple 3-step flow</strong>
-            </Link>
-            <Link
-              href="/book?step=3"
-              className="bg-white border border-gray-200 rounded-xl p-4 px-5 flex flex-col gap-1 hover:shadow-md transition-shadow cursor-pointer no-underline text-inherit"
-            >
-              <span className="text-xs text-gray-400">Demo availability</span>
-              <strong className="text-sm font-semibold text-gray-900">Check your area</strong>
-            </Link>
-          </motion.div>
-        </motion.div>
-      </div>
-
-      {/* ── Business Inquiry Modal ── */}
-      <AnimatePresence>
-        {isBusinessModalOpen && (
-          <motion.div
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setIsBusinessModalOpen(false)}
-          >
-            <motion.div
-              className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl relative overflow-hidden"
-              initial={{ scale: 0.95, opacity: 0, y: 15 }}
-              animate={{ scale: 1, opacity: 1, y: 0 }}
-              exit={{ scale: 0.95, opacity: 0, y: 15 }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              {/* Close Button */}
+              {/* Prev / Next Controls */}
               <button
                 type="button"
-                onClick={() => setIsBusinessModalOpen(false)}
-                className="absolute top-5 right-5 w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center cursor-pointer transition-colors border-none"
+                onClick={() =>
+                  setActiveSlide((prev) => (prev - 1 + CAROUSEL_IMAGES.length) % CAROUSEL_IMAGES.length)
+                }
+                aria-label="Previous slide"
+                className="absolute left-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/45 hover:bg-black/65 text-white flex items-center justify-center border-none cursor-pointer opacity-0 group-hover:opacity-100 transition-opacity text-sm font-bold"
               >
-                ✕
+                ‹
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveSlide((prev) => (prev + 1) % CAROUSEL_IMAGES.length)}
+                aria-label="Next slide"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/45 hover:bg-black/65 text-white flex items-center justify-center border-none cursor-pointer opacity-0 group-hover:opacity-100 transition-opacity text-sm font-bold"
+              >
+                ›
               </button>
 
-              <div className="w-12 h-12 rounded-2xl bg-blue-50 text-[#4361EE] flex items-center justify-center mb-4">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="2" y="7" width="20" height="14" rx="2" ry="2" />
-                  <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
-                </svg>
+              {/* Dot Indicators */}
+              <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5 bg-black/35 backdrop-blur-xs px-2.5 py-1 rounded-full">
+                {CAROUSEL_IMAGES.map((img, idx) => (
+                  <button
+                    key={img.src}
+                    type="button"
+                    onClick={() => setActiveSlide(idx)}
+                    aria-label={`Go to slide ${idx + 1}`}
+                    className={`h-2 rounded-full border-none cursor-pointer transition-all ${
+                      idx === activeSlide ? 'w-5 bg-white' : 'w-2 bg-white/55 hover:bg-white/80'
+                    }`}
+                  />
+                ))}
               </div>
-
-              <span className="text-[11px] font-bold tracking-widest text-[#4361EE] uppercase block mb-1">
-                CORPORATE & FLEET PROTECTION
-              </span>
-              <h3 className="text-2xl font-bold text-gray-900 mb-2">
-                ScreenCare for Business
-              </h3>
-              <p className="text-sm text-gray-500 leading-relaxed mb-6">
-                Equip your company smartphones and team devices with certified doorstep screen protection and premium flip covers.
-              </p>
-
-              <div className="space-y-3 mb-6 bg-slate-50 p-4 rounded-2xl border border-gray-100 text-xs text-gray-700">
-                <div className="flex items-center gap-2">
-                  <span className="text-emerald-500 font-bold">✓</span>
-                  <span>Bulk discounts for orders with 10+ devices</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-emerald-500 font-bold">✓</span>
-                  <span>On-site office visits & certified batch installation</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-emerald-500 font-bold">✓</span>
-                  <span>GST compliant corporate invoice & priority support</span>
-                </div>
-              </div>
-
-              <div className="flex flex-col sm:flex-row gap-3">
-                <Link
-                  href="/business"
-                  className="flex-1 py-3 px-4 rounded-xl bg-[#4361EE] hover:bg-[#3451de] text-white text-sm font-semibold text-center no-underline transition-all shadow-xs flex items-center justify-center gap-1.5"
-                >
-                  <span>Open B2B Portal</span>
-                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
-                    <path d="M3 8H13M13 8L9 4M13 8L9 12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </Link>
-                <a
-                  href="tel:1800123456"
-                  className="flex-1 py-3 px-4 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-semibold text-center border-none cursor-pointer transition-all no-underline flex items-center justify-center"
-                >
-                  Call 1800-123-456
-                </a>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+            </div>
+          </div>
+        </motion.div>
+      </div>
 
       {/* ── Toast Notification (Not Logged In) ── */}
       <AnimatePresence>
@@ -306,7 +304,7 @@ export default function HeroSection() {
               </svg>
             </div>
             <div>
-              <p className="text-sm font-bold text-white m-0 leading-tight">Please Sign In</p>
+              <p className="text-sm font-bold text-white m-0 leading-tight">{toastTitle}</p>
               <p className="text-xs text-gray-300 m-0 mt-0.5">{toastMessage}</p>
             </div>
           </motion.div>

@@ -1,8 +1,129 @@
 'use client'
 
-import { useState, Suspense } from 'react'
-import Link from 'next/link'
+import { useState, useEffect, useCallback, useSyncExternalStore, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
+import Link from 'next/link'
+
+const BACKEND_URL = process.env.NEXT_PUBLIC_BACKENDURL || 'http://localhost:4000'
+
+function formatDateTime(val) {
+  if (!val) return ''
+  try {
+    return new Date(val).toLocaleString('en-IN', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+  } catch {
+    return ''
+  }
+}
+
+function getProgressStage(order) {
+  if (!order) return 1
+  if (order.orderStatus === 'cancelled' || order.deliveryStatus === 'cancelled') return -1
+  const ds = order.deliveryStatus
+  if (ds === 'delivered' || order.orderStatus === 'delivered') return 5
+  if (ds === 'out_for_delivery') return 4
+  if (ds === 'picked_up') return 3
+  if (ds === 'assigned' || order.assignedDeliveryPartnerId) return 2
+  return 1
+}
+
+function buildFallbackInvoice(order, fallbackDetails) {
+  if (!order && !fallbackDetails) return null
+  if (order) {
+    const addr = order.shippingAddress || {}
+    const bill = order.billingAddress || addr
+    const subtotal = Number(order.subtotal) || 0
+    const tax = Number(order.tax) || 0
+    const cgst = Math.round((tax / 2) * 100) / 100
+    const sgst = Math.round((tax / 2) * 100) / 100
+    const addrStr = [addr.addressLine1, addr.addressLine2, addr.city, addr.state, addr.pincode]
+      .filter(Boolean)
+      .join(', ')
+    const billStr = [bill.addressLine1, bill.addressLine2, bill.city, bill.state, bill.pincode]
+      .filter(Boolean)
+      .join(', ')
+
+    return {
+      invoiceNumber: `INV-${order.orderNumber}`,
+      orderNumber: order.orderNumber,
+      orderDate: order.createdAt,
+      customerType: order.customerType || 'consumer',
+      billedTo: {
+        name: bill.name || 'Customer',
+        businessName: order.customerType === 'business' ? bill.businessName : null,
+        gstin: order.customerType === 'business' ? bill.gstin : null,
+        address: billStr || addrStr,
+        phone: bill.phone || addr.phone || '',
+      },
+      shippedTo: {
+        name: addr.name || 'Customer',
+        address: addrStr,
+        phone: addr.phone || '',
+      },
+      items: (order.items || []).map((it) => ({
+        productName: it.productNameSnapshot || it.name,
+        sku: it.skuSnapshot || it.sku || '—',
+        quantity: it.quantity || 1,
+        unitPrice: it.unitPrice || it.price || 0,
+        totalPrice: it.totalPrice || (it.unitPrice || 0) * (it.quantity || 1),
+      })),
+      taxBreakdown: {
+        taxableAmount: subtotal,
+        cgst,
+        sgst,
+        totalTax: tax,
+      },
+      deliveryFee: order.deliveryFee || 0,
+      discount: order.discount || 0,
+      grandTotal: order.grandTotal || 0,
+      paymentStatus: order.paymentStatus || 'pending',
+    }
+  }
+
+  const total = Number(fallbackDetails.price) || 0
+  const taxable = Math.round((total / 1.18) * 100) / 100
+  const tax = Math.round((total - taxable) * 100) / 100
+  return {
+    invoiceNumber: `INV-${fallbackDetails.bookingId}`,
+    orderNumber: fallbackDetails.bookingId,
+    orderDate: new Date().toISOString(),
+    customerType: 'consumer',
+    billedTo: {
+      name: 'Customer',
+      address: fallbackDetails.address,
+      phone: '',
+    },
+    shippedTo: {
+      name: 'Customer',
+      address: fallbackDetails.address,
+      phone: '',
+    },
+    items: [
+      {
+        productName: fallbackDetails.phone,
+        sku: '—',
+        quantity: 1,
+        unitPrice: taxable,
+        totalPrice: taxable,
+      },
+    ],
+    taxBreakdown: {
+      taxableAmount: taxable,
+      cgst: Math.round((tax / 2) * 100) / 100,
+      sgst: Math.round((tax / 2) * 100) / 100,
+      totalTax: tax,
+    },
+    deliveryFee: 0,
+    discount: 0,
+    grandTotal: total,
+    paymentStatus: fallbackDetails.paymentMode === 'razorpay' ? 'paid' : 'pending',
+  }
+}
 
 function TrackInstallationContent({ bookingDetails = {} }) {
   const searchParams = useSearchParams()
@@ -11,402 +132,652 @@ function TrackInstallationContent({ bookingDetails = {} }) {
   const queryProtector = searchParams?.get('protector')
   const queryPrice = searchParams?.get('price')
 
-  const bookingId = bookingDetails.bookingId || queryBookingId || '#SP-1042'
-  const phone = bookingDetails.phoneName || queryPhone || 'Samsung Galaxy S24'
-  const protector = bookingDetails.protectorName || queryProtector || 'Tempered Glass Protector'
-  const time =
-    bookingDetails.date && bookingDetails.slot
-      ? `${bookingDetails.date.full || bookingDetails.date} · ${bookingDetails.slot.time || bookingDetails.slot}`
-      : 'Wednesday, Oct 28 · 11:00 AM - 12:00 PM'
-  const address =
-    bookingDetails.addressString ||
-    'Flat 402, Blossom Heights, Sector 12, Near Metro Station, PIN 400706'
-  const price = bookingDetails.totalPrice || queryPrice || 398
+  const savedBookingRaw = useSyncExternalStore(
+    () => () => {},
+    () => {
+      try {
+        return localStorage.getItem('screencare_booking')
+      } catch {
+        return null
+      }
+    },
+    () => null
+  )
+  let savedBooking = null
+  if (savedBookingRaw) {
+    try {
+      const parsed = JSON.parse(savedBookingRaw)
+      if (!queryBookingId || parsed?.bookingId === queryBookingId) {
+        savedBooking = parsed
+      }
+    } catch {}
+  }
 
-  // Interactive states
-  const [rating, setRating] = useState(0)
-  const [hoverRating, setHoverRating] = useState(0)
-  const [feedback, setFeedback] = useState('')
-  const [ratingSubmitted, setRatingSubmitted] = useState(false)
+  const effectiveFallback =
+    bookingDetails && Object.keys(bookingDetails).length > 0 ? bookingDetails : savedBooking || {}
 
-  const [issueCategory, setIssueCategory] = useState('Technician Delay')
-  const [issueDescription, setIssueDescription] = useState('')
-  const [ticketSubmitted, setTicketSubmitted] = useState(false)
-  const [ticketId, setTicketId] = useState('#TCK-8492')
+  const [ordersList, setOrdersList] = useState([])
+  const [activeOrder, setActiveOrder] = useState(null)
+  const [searchInput, setSearchInput] = useState(queryBookingId || '')
+  const [loading, setLoading] = useState(true)
+  const [errorMsg, setErrorMsg] = useState('')
+  const [cancelling, setCancelling] = useState(false)
 
-  const handleRatingSubmit = (e) => {
+  // Invoice & Print modal state
+  const [invoiceModalOpen, setInvoiceModalOpen] = useState(false)
+  const [invoiceData, setInvoiceData] = useState(null)
+  const [loadingInvoice, setLoadingInvoice] = useState(false)
+
+  const fetchOrderByIdOrNumber = useCallback(async (idOrNum) => {
+    if (!idOrNum) return null
+    const clean = String(idOrNum).replace(/^#/, '').trim()
+    const res = await fetch(`${BACKEND_URL}/orders/${encodeURIComponent(clean)}`, {
+      method: 'GET',
+      credentials: 'include',
+      cache: 'no-store',
+    })
+    if (!res.ok) return null
+    const json = await res.json().catch(() => ({}))
+    return json.data || null
+  }, [])
+
+  const savedBookingId = savedBooking?.bookingId || ''
+
+  const loadOrders = useCallback(async () => {
+    try {
+      setLoading(true)
+      setErrorMsg('')
+      const res = await fetch(`${BACKEND_URL}/orders?limit=20`, {
+        method: 'GET',
+        credentials: 'include',
+        cache: 'no-store',
+      })
+      if (res.ok) {
+        const json = await res.json().catch(() => ({}))
+        const list = Array.isArray(json.data) ? json.data : []
+        setOrdersList(list)
+
+        const targetId = queryBookingId || savedBookingId || list[0]?._id
+        if (targetId) {
+          const detailed = await fetchOrderByIdOrNumber(targetId)
+          if (detailed) {
+            setActiveOrder(detailed)
+          } else if (list[0]) {
+            const firstDetailed = await fetchOrderByIdOrNumber(list[0]._id)
+            setActiveOrder(firstDetailed || list[0])
+          }
+        }
+      }
+    } catch {
+      // Fallback to localStorage / query params if backend unavailable
+    } finally {
+      setLoading(false)
+    }
+  }, [queryBookingId, savedBookingId, fetchOrderByIdOrNumber])
+
+  useEffect(() => {
+    const t = setTimeout(loadOrders, 0)
+    return () => clearTimeout(t)
+  }, [loadOrders])
+
+  const handleSearchOrder = async (e) => {
     e.preventDefault()
-    if (rating === 0) {
-      alert('Please select a star rating first.')
-      return
-    }
-    setRatingSubmitted(true)
-  }
-
-  const handleTicketSubmit = (e) => {
-    e.preventDefault()
-    if (!issueDescription.trim()) {
-      alert('Please enter a description for your issue.')
-      return
-    }
-    const newId = `#TCK-${Math.floor(1000 + Math.random() * 9000)}`
-    setTicketId(newId)
-    setTicketSubmitted(true)
-  }
-
-  const handleCancelBooking = () => {
-    const confirmed = window.confirm(
-      'Are you sure you want to cancel this booking? Cancellations up to 2 hours before the slot are completely free.'
-    )
-    if (confirmed) {
-      alert('Your booking cancellation request has been received. Our team is processing it.')
+    const q = searchInput.trim()
+    if (!q) return
+    setErrorMsg('')
+    setLoading(true)
+    try {
+      const found = await fetchOrderByIdOrNumber(q)
+      if (!found) {
+        setErrorMsg(`No order found matching "${q}"`)
+      } else {
+        setActiveOrder(found)
+      }
+    } catch {
+      setErrorMsg('Could not search order')
+    } finally {
+      setLoading(false)
     }
   }
 
-  const scrollToSupport = () => {
-    const el = document.getElementById('support-ticket-card')
-    if (el) el.scrollIntoView({ behavior: 'smooth' })
+  const handleSelectOrder = async (id) => {
+    setErrorMsg('')
+    setLoading(true)
+    try {
+      const detailed = await fetchOrderByIdOrNumber(id)
+      if (detailed) setActiveOrder(detailed)
+    } finally {
+      setLoading(false)
+    }
   }
+
+  const handleOpenInvoice = async () => {
+    setInvoiceModalOpen(true)
+    setLoadingInvoice(true)
+    try {
+      if (activeOrder?._id) {
+        const res = await fetch(`${BACKEND_URL}/orders/${activeOrder._id}/invoice`, {
+          method: 'GET',
+          credentials: 'include',
+          cache: 'no-store',
+        })
+        if (res.ok) {
+          const json = await res.json().catch(() => ({}))
+          if (json.data) {
+            setInvoiceData(json.data)
+            setLoadingInvoice(false)
+            return
+          }
+        }
+      }
+      setInvoiceData(
+        buildFallbackInvoice(activeOrder, {
+          bookingId: displayBookingId,
+          phone: displayItemsLabel,
+          address: displayAddress,
+          price: displayPrice,
+          paymentMode: displayPaymentMode,
+        })
+      )
+    } finally {
+      setLoadingInvoice(false)
+    }
+  }
+
+  const handleCancelOrder = async () => {
+    if (!activeOrder?._id) return
+    if (!confirm('Are you sure you want to cancel this booking?')) return
+    try {
+      setCancelling(true)
+      const res = await fetch(`${BACKEND_URL}/orders/${activeOrder._id}/cancel`, {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: 'Cancelled by customer from Track Order page' }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        throw new Error(json.error || 'Could not cancel booking')
+      }
+      await loadOrders()
+    } catch (err) {
+      setErrorMsg(err.message || 'Could not cancel booking')
+    } finally {
+      setCancelling(false)
+    }
+  }
+
+  // Resolved display fields (Backend Order -> fallback to props/localStorage/query)
+  const displayBookingId =
+    activeOrder?.orderNumber || effectiveFallback.bookingId || queryBookingId || '#SP-1042'
+  const displayItemsLabel = activeOrder?.items?.length
+    ? activeOrder.items.map((it) => `${it.productNameSnapshot} × ${it.quantity}`).join(', ')
+    : effectiveFallback.phoneName || queryPhone || 'Screen Protector Installation'
+  const displayPaymentMode = activeOrder
+    ? activeOrder.paymentStatus === 'paid'
+      ? 'razorpay'
+      : 'cod'
+    : effectiveFallback.paymentMode || (queryProtector?.includes('Paid Online') ? 'razorpay' : 'cod')
+  const displayAddress = activeOrder?.shippingAddress
+    ? [
+        activeOrder.shippingAddress.addressLine1,
+        activeOrder.shippingAddress.addressLine2,
+        activeOrder.shippingAddress.city,
+        activeOrder.shippingAddress.state,
+        activeOrder.shippingAddress.pincode,
+      ]
+        .filter(Boolean)
+        .join(', ')
+    : effectiveFallback.addressString || 'Address will appear once booking is loaded'
+  const displayPrice = activeOrder?.grandTotal ?? effectiveFallback.totalPrice ?? queryPrice ?? 0
+  const displaySchedule =
+    activeOrder?.delivery?.deliveryNotes ||
+    (effectiveFallback.date && effectiveFallback.slot
+      ? `${effectiveFallback.date.full || effectiveFallback.date} · ${effectiveFallback.slot.time || effectiveFallback.slot}`
+      : activeOrder?.createdAt
+      ? `Placed on ${formatDateTime(activeOrder.createdAt)}`
+      : 'Scheduled Slot')
+
+  const stage = getProgressStage(activeOrder)
+  const technician = activeOrder?.assignedDeliveryPartnerId || null
+  const delivery = activeOrder?.delivery || null
+  const isCancelled = stage === -1
+
+  const steps = [
+    {
+      id: 1,
+      title: 'Order Placed & Confirmed',
+      desc: 'We received your booking and reserved your stock.',
+      time: formatDateTime(activeOrder?.createdAt),
+    },
+    {
+      id: 2,
+      title: 'Technician Assigned',
+      desc: technician
+        ? `${technician.name} has been assigned to your installation.`
+        : 'A verified technician will be assigned shortly.',
+      time: '',
+    },
+    {
+      id: 3,
+      title: 'Stock Picked Up',
+      desc: 'Technician has picked up your screen protector / cover from the hub.',
+      time: formatDateTime(delivery?.pickupTime),
+    },
+    {
+      id: 4,
+      title: 'Technician On the Way',
+      desc: 'Technician is heading to your doorstep.',
+      time: formatDateTime(delivery?.outForDeliveryTime),
+    },
+    {
+      id: 5,
+      title: 'Installation Completed',
+      desc: 'Protector applied & order delivered.',
+      time: formatDateTime(delivery?.deliveryTime),
+    },
+  ]
+
+  const statusBadgeText = isCancelled
+    ? 'Cancelled'
+    : stage >= 5
+    ? 'Completed'
+    : stage === 4
+    ? 'Out for Delivery'
+    : stage === 3
+    ? 'Picked Up'
+    : stage === 2
+    ? 'Technician Assigned'
+    : 'Confirmed'
 
   return (
-    <div className="min-h-screen bg-[#f8f9fb] text-gray-800 pb-16">
-      <div className="max-w-[1100px] mx-auto px-4 sm:px-6 pt-6 sm:pt-8">
-       
+    <div className="min-h-screen bg-[#f8f9fb] pb-16 font-sans text-gray-800">
+      {/* Main Tracking Page (hidden when printing invoice) */}
+      <div className={invoiceModalOpen ? 'print:hidden' : ''}>
+        <div className="bg-white border-b border-gray-200/80 print:hidden">
+          <div className="max-w-[1050px] mx-auto px-5 sm:px-8 h-14 flex items-center justify-between gap-3">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-2 text-xs sm:text-sm font-medium text-gray-600 hover:text-gray-900 no-underline"
+            >
+              <span>←</span>
+              <span>Back to Home</span>
+            </Link>
 
-        {/* ── Header Title Row with Status Badge ── */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
-          <div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight">
-              Track Your Installation
-            </h1>
-            <p className="text-xs sm:text-sm text-gray-500 mt-1">
-              Real-time updates for your Screen Protector installation.
-            </p>
-          </div>
-
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-50 text-blue-700 text-xs font-semibold border border-blue-200/80 shadow-2xs self-start sm:self-auto">
-            <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse" />
-            <span>Technician Assigned</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleOpenInvoice}
+                className="px-3.5 py-1.5 rounded-xl bg-[#4361EE] hover:bg-[#3451de] text-white text-xs font-bold border-none cursor-pointer"
+              >
+                🧾 View Invoice &amp; Print
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* ── Main 2-Column Grid ── */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-8 items-start">
-          {/* ════ Left Column: Installation Progress (7 cols) ════ */}
-          <div className="lg:col-span-7 bg-white rounded-2xl border border-gray-200/90 p-6 sm:p-7 shadow-[0_4px_20px_rgba(0,0,0,0.03)]">
-            {/* Card Title */}
-            <div className="flex items-center gap-2.5 pb-5 border-b border-gray-100 mb-6">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2563EB" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
-              </svg>
-              <h2 className="text-base font-bold text-gray-900 m-0">Installation Progress</h2>
+        <div className="max-w-[1050px] mx-auto px-5 sm:px-8 pt-6 space-y-6">
+          {/* Search & Order Switcher */}
+          <div className="bg-white rounded-2xl border border-gray-200/90 p-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between print:hidden">
+            <form onSubmit={handleSearchOrder} className="flex gap-2 flex-1">
+              <input
+                type="text"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Enter Order Number (e.g. ORD-... or SC-...)"
+                className="flex-1 h-10 px-3.5 rounded-xl border border-gray-300 text-xs sm:text-sm outline-none focus:border-[#4361EE]"
+              />
+              <button
+                type="submit"
+                className="px-4 h-10 rounded-xl bg-[#4361EE] text-white text-xs font-bold border-none cursor-pointer"
+              >
+                Track
+              </button>
+            </form>
+
+            {ordersList.length > 1 && (
+              <select
+                value={activeOrder?._id || ''}
+                onChange={(e) => handleSelectOrder(e.target.value)}
+                className="h-10 px-3 rounded-xl border border-gray-300 bg-white text-xs font-semibold text-gray-700"
+              >
+                {ordersList.map((o) => (
+                  <option key={o._id} value={o._id}>
+                    #{o.orderNumber} — ₹{o.grandTotal} ({o.deliveryStatus || o.orderStatus})
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          {errorMsg && (
+            <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-700">
+              {errorMsg}
+            </div>
+          )}
+
+          {/* Header */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight m-0">
+                Track Your Order
+              </h1>
+              <p className="text-xs sm:text-sm text-gray-500 mt-1">
+                Live status for Order <span className="font-mono font-bold text-gray-800">{displayBookingId}</span>
+              </p>
             </div>
 
-            {/* Stepper Timeline */}
-            <div className="relative pl-8 space-y-7 before:absolute before:left-3.5 before:top-3 before:bottom-3 before:w-[2px] before:bg-gray-200">
-              {/* ── Step 1: Confirmed (Done) ── */}
-              <div className="relative">
-                <div className="absolute -left-8 top-0.5 w-7 h-7 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow-xs">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                    <polyline points="20 6 9 17 4 12" />
-                  </svg>
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-gray-900 m-0">Booking Confirmed</h3>
-                  <p className="text-xs text-gray-500 mt-1 mb-1.5 leading-relaxed">
-                    We received your request and reserved your screen protector.
-                  </p>
-                  <span className="text-[11px] font-semibold text-blue-600">Oct 27, 04:30 PM</span>
-                </div>
-              </div>
+            <div
+              className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold border self-start sm:self-auto ${
+                isCancelled
+                  ? 'bg-red-50 text-red-700 border-red-200'
+                  : stage >= 5
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-blue-50 text-blue-700 border-blue-200'
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  isCancelled ? 'bg-red-500' : stage >= 5 ? 'bg-emerald-500' : 'bg-blue-600 animate-pulse'
+                }`}
+              />
+              <span>{statusBadgeText}</span>
+            </div>
+          </div>
 
-              {/* ── Step 2: Technician Assigned (Active) ── */}
-              <div className="relative">
-                <div className="absolute -left-8 top-0.5 w-7 h-7 rounded-full bg-[#2563EB] text-white flex items-center justify-center shadow-xs ring-4 ring-blue-50">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                    <circle cx="12" cy="7" r="4" />
-                  </svg>
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-gray-900 m-0">Technician Assigned</h3>
-                  <p className="text-xs text-gray-500 mt-1 mb-3 leading-relaxed">
-                    Your expert technician, <span className="font-semibold text-gray-800">Rahul Sharma</span>, has been assigned to your booking.
-                  </p>
+          {loading ? (
+            <div className="bg-white rounded-2xl border border-gray-200 p-12 text-center text-sm text-gray-400">
+              Loading live order status...
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              {/* Left Column: Live Progress */}
+              <div className="lg:col-span-7 bg-white rounded-2xl border border-gray-200/90 p-6 sm:p-7 shadow-2xs">
+                <h2 className="text-base font-bold text-gray-900 pb-4 border-b border-gray-100 mb-6 m-0">
+                  Installation &amp; Delivery Progress
+                </h2>
 
-                  {/* Technician Profile Card */}
-                  <div className="bg-[#f4f7fe]/80 border border-blue-100 rounded-xl p-3.5 flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-600 text-white flex items-center justify-center font-bold text-xs tracking-wider shadow-xs shrink-0 border-2 border-white">
-                        RS
-                      </div>
-                      <div>
-                        <div className="text-xs sm:text-sm font-bold text-gray-900">Rahul Sharma</div>
-                        <div className="text-[11px] font-medium text-amber-700 flex items-center gap-1 mt-0.5">
-                          <span>★ 4.9 Rating</span>
-                          <span className="text-gray-400 font-normal">(120+ installs)</span>
+                {isCancelled ? (
+                  <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 font-semibold">
+                    This order was cancelled. {delivery?.failedReason ? `Reason: ${delivery.failedReason}` : ''}
+                  </div>
+                ) : (
+                  <div className="relative pl-8 space-y-6 before:absolute before:left-3.5 before:top-3 before:bottom-3 before:w-[2px] before:bg-gray-200">
+                    {steps.map((st) => {
+                      const done = st.id < stage || (stage === 5 && st.id === 5)
+                      const current = st.id === stage && stage < 5
+                      return (
+                        <div key={st.id} className={`relative ${!done && !current ? 'opacity-55' : ''}`}>
+                          <div
+                            className={`absolute -left-8 top-0.5 w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold ${
+                              done
+                                ? 'bg-emerald-500 text-white'
+                                : current
+                                ? 'bg-[#2563EB] text-white ring-4 ring-blue-50'
+                                : 'bg-white border-2 border-gray-300 text-gray-400'
+                            }`}
+                          >
+                            {done ? '✓' : st.id}
+                          </div>
+                          <div>
+                            <h3 className="text-sm font-bold text-gray-900 m-0">{st.title}</h3>
+                            <p className="text-xs text-gray-500 mt-1 mb-1 leading-relaxed">{st.desc}</p>
+                            {st.time && <span className="text-[11px] font-semibold text-blue-600">{st.time}</span>}
+
+                            {st.id === 2 && technician && (
+                              <div className="mt-2 bg-[#f4f7fe] border border-blue-100 rounded-xl p-3 flex items-center justify-between">
+                                <div>
+                                  <div className="text-xs font-bold text-gray-900">{technician.name}</div>
+                                  <div className="text-[11px] text-gray-500">{technician.phone || 'Assigned Technician'}</div>
+                                </div>
+                                {technician.phone && (
+                                  <a
+                                    href={`tel:${technician.phone}`}
+                                    className="px-3 py-1.5 rounded-lg bg-white border border-gray-200 text-xs font-bold text-blue-600 no-underline"
+                                  >
+                                    📞 Call
+                                  </a>
+                                )}
+                              </div>
+                            )}
+                          </div>
                         </div>
-                      </div>
+                      )
+                    })}
+                  </div>
+                )}
+
+                {Array.isArray(activeOrder?.timeline) && activeOrder.timeline.length > 0 && (
+                  <div className="mt-6 pt-5 border-t border-gray-100 space-y-2">
+                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-400 m-0">
+                      Activity Log
+                    </h3>
+                    <div className="space-y-1.5">
+                      {activeOrder.timeline.map((ev, idx) => (
+                        <div key={idx} className="text-xs text-gray-600 flex justify-between gap-3">
+                          <span>• {ev.notes || ev.status}</span>
+                          <span className="text-gray-400 shrink-0">{formatDateTime(ev.timestamp)}</span>
+                        </div>
+                      ))}
                     </div>
+                  </div>
+                )}
+              </div>
 
-                    <a
-                      href="tel:+919876543210"
-                      className="w-9 h-9 rounded-lg bg-white border border-gray-200 text-blue-600 hover:bg-blue-50 hover:border-blue-200 flex items-center justify-center transition-colors shadow-2xs cursor-pointer"
-                      title="Call Technician"
+              {/* Right Column: Booking Details + Invoice + Actions */}
+              <div className="lg:col-span-5 space-y-5">
+                <div className="bg-white rounded-2xl border border-gray-200/90 p-5 sm:p-6 shadow-2xs space-y-4">
+                  <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+                    <h2 className="text-sm font-bold text-gray-900 m-0">Order Details</h2>
+                    <span className="text-[11px] font-extrabold font-mono text-[#2563EB] bg-blue-50 border border-blue-200/60 px-2 py-0.5 rounded">
+                      {displayBookingId}
+                    </span>
+                  </div>
+
+                  <div className="space-y-3 text-xs">
+                    <div>
+                      <span className="font-bold text-gray-400 uppercase text-[10px] block">Items</span>
+                      <div className="font-bold text-gray-900 mt-0.5">{displayItemsLabel}</div>
+                    </div>
+                    <div>
+                      <span className="font-bold text-gray-400 uppercase text-[10px] block">Schedule / Info</span>
+                      <div className="text-gray-700 mt-0.5">{displaySchedule}</div>
+                    </div>
+                    <div>
+                      <span className="font-bold text-gray-400 uppercase text-[10px] block">Installation Address</span>
+                      <div className="text-gray-700 mt-0.5 leading-snug">{displayAddress}</div>
+                    </div>
+                  </div>
+
+                  <div className="pt-3 border-t border-gray-100 flex items-center justify-between">
+                    <span className="text-xs font-medium text-gray-500">
+                      {displayPaymentMode === 'razorpay' ? 'Amount Paid (Online)' : 'Amount to Pay (COD)'}
+                    </span>
+                    <span className="text-lg font-extrabold text-gray-900">
+                      ₹{Number(displayPrice).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5 pt-1 print:hidden">
+                    <button
+                      type="button"
+                      onClick={handleOpenInvoice}
+                      className="py-2.5 px-3 rounded-xl bg-[#4361EE] hover:bg-[#3451de] text-white text-xs font-bold border-none cursor-pointer"
                     >
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
-                      </svg>
-                    </a>
-                  </div>
-
-                  <span className="text-[11px] font-semibold text-blue-600">Oct 27, 04:35 PM</span>
-                </div>
-              </div>
-
-              {/* ── Step 3: Technician On the Way (Pending) ── */}
-              <div className="relative opacity-65">
-                <div className="absolute -left-8 top-0.5 w-7 h-7 rounded-full bg-white border-2 border-gray-300 text-gray-400 flex items-center justify-center">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <circle cx="12" cy="12" r="10" />
-                    <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" />
-                  </svg>
-                </div>
-                <div>
-                  <h3 className="text-sm font-semibold text-gray-700 m-0">Technician On the Way</h3>
-                  <p className="text-xs text-gray-500 mt-1 leading-relaxed">
-                    Technician will head to your location during your selected slot.
-                  </p>
-                </div>
-              </div>
-
-              {/* ── Step 4: Technician Arrived (Pending) ── */}
-              <div className="relative opacity-65">
-                <div className="absolute -left-8 top-0.5 w-7 h-7 rounded-full bg-white border-2 border-gray-300 text-gray-400 flex items-center justify-center">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
-                    <circle cx="12" cy="10" r="3" />
-                  </svg>
-                </div>
-                <div>
-                  <h3 className="text-sm font-semibold text-gray-700 m-0">Technician Arrived</h3>
-                  <p className="text-xs text-gray-500 mt-1 leading-relaxed">
-                    Rahul will mark arrival and inspect your device before applying.
-                  </p>
-                </div>
-              </div>
-
-              {/* ── Step 5: Installation in Progress (Pending) ── */}
-              <div className="relative opacity-65">
-                <div className="absolute -left-8 top-0.5 w-7 h-7 rounded-full bg-white border-2 border-gray-300 text-gray-400 flex items-center justify-center">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
-                  </svg>
-                </div>
-                <div>
-                  <h3 className="text-sm font-semibold text-gray-700 m-0">Installation in Progress</h3>
-                  <p className="text-xs text-gray-500 mt-1 leading-relaxed">
-                    Professional application and UV curing (if applicable).
-                  </p>
-                </div>
-              </div>
-
-              {/* ── Step 6: Installation Completed (Pending) ── */}
-              <div className="relative opacity-65">
-                <div className="absolute -left-8 top-0.5 w-7 h-7 rounded-full bg-white border-2 border-gray-300 text-gray-400 flex items-center justify-center">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" />
-                    <line x1="4" y1="22" x2="4" y2="15" />
-                  </svg>
-                </div>
-                <div>
-                  <h3 className="text-sm font-semibold text-gray-700 m-0">Installation Completed</h3>
-                  <p className="text-xs text-gray-500 mt-1 leading-relaxed">
-                    Verify the fit, pay the technician, and submit your review.
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* ════ Right Column: Stacked Cards (5 cols) ════ */}
-          <div className="lg:col-span-5 space-y-6">
-            {/* ── Card 1: Booking Details ── */}
-            <div className="bg-white rounded-2xl border border-gray-200/90 p-5 sm:p-6 shadow-[0_4px_20px_rgba(0,0,0,0.03)]">
-              <div className="flex items-center justify-between pb-4 border-b border-gray-100 mb-4">
-                <h2 className="text-sm font-bold text-gray-900 m-0">Booking Details</h2>
-                <span className="text-[11px] font-extrabold font-mono text-[#2563EB] bg-blue-50 border border-blue-200/60 px-2 py-0.5 rounded">
-                  {bookingId}
-                </span>
-              </div>
-
-              <div className="space-y-4">
-                {/* Device & Protector */}
-                <div className="flex items-start gap-3">
-                  <div className="w-8 h-8 rounded-lg bg-blue-50 text-[#2563EB] flex items-center justify-center shrink-0 mt-0.5">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <rect x="5" y="2" width="14" height="20" rx="3" />
-                      <line x1="12" y1="18" x2="12.01" y2="18" />
-                    </svg>
-                  </div>
-                  <div>
-                    <div className="text-xs sm:text-sm font-bold text-gray-900">{phone}</div>
-                    <div className="text-xs text-gray-500 mt-0.5">{protector}</div>
-                  </div>
-                </div>
-
-                {/* Date & Slot */}
-                <div className="flex items-start gap-3">
-                  <div className="w-8 h-8 rounded-lg bg-blue-50 text-[#2563EB] flex items-center justify-center shrink-0 mt-0.5">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-                      <line x1="16" y1="2" x2="16" y2="6" />
-                      <line x1="8" y1="2" x2="8" y2="6" />
-                      <line x1="3" y1="10" x2="21" y2="10" />
-                    </svg>
-                  </div>
-                  <div>
-                    <div className="text-xs sm:text-sm font-bold text-gray-900">{time.split('·')[0] || time}</div>
-                    <div className="text-xs text-gray-500 mt-0.5">{time.split('·')[1] || '11:00 AM - 12:00 PM'}</div>
-                  </div>
-                </div>
-
-                {/* Installation Address */}
-                <div className="flex items-start gap-3">
-                  <div className="w-8 h-8 rounded-lg bg-blue-50 text-[#2563EB] flex items-center justify-center shrink-0 mt-0.5">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
-                      <circle cx="12" cy="10" r="3" />
-                    </svg>
-                  </div>
-                  <div>
-                    <div className="text-xs sm:text-sm font-bold text-gray-900">Installation Address</div>
-                    <div className="text-xs text-gray-500 mt-0.5 leading-snug">{address}</div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Amount to pay row */}
-              <div className="mt-5 pt-4 border-t border-gray-100 flex items-center justify-between">
-                <span className="text-xs font-medium text-gray-500">Amount to Pay (UPI/Cash)</span>
-                <span className="text-base sm:text-lg font-extrabold text-gray-900">₹{price}</span>
-              </div>
-            </div>
-
-            {/* ── Card 2: Need to make changes? ── */}
-            <div className="bg-white rounded-2xl border border-gray-200/90 p-5 sm:p-6 shadow-[0_4px_20px_rgba(0,0,0,0.03)]">
-              <div className="flex items-center gap-2 mb-2">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#2563EB" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="10" />
-                  <polyline points="12 6 12 12 16 14" />
-                </svg>
-                <h3 className="text-xs sm:text-sm font-bold text-gray-900 m-0">Need to make changes?</h3>
-              </div>
-              <p className="text-xs text-gray-500 leading-relaxed mb-4">
-                You can reschedule or cancel your appointment free of charge up to 2 hours before your scheduled slot.
-              </p>
-
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={scrollToSupport}
-                  className="flex-1 py-2 px-3 rounded-xl border border-gray-200 hover:border-gray-300 bg-white hover:bg-gray-50 text-gray-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                  </svg>
-                  <span>Support Ticket</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleCancelBooking}
-                  className="flex-1 py-2 px-3 rounded-xl border border-red-200 hover:border-red-300 bg-white hover:bg-red-50/50 text-red-600 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <circle cx="12" cy="12" r="10" />
-                    <line x1="15" y1="9" x2="9" y2="15" />
-                    <line x1="9" y1="9" x2="15" y2="15" />
-                  </svg>
-                  <span>Cancel Booking</span>
-                </button>
-              </div>
-            </div>
-
-            {/* ── Card 3: Rate Your Installation ── */}
-            <div className="bg-white rounded-2xl border border-gray-200/90 p-5 sm:p-6 shadow-[0_4px_20px_rgba(0,0,0,0.03)]">
-              <div className="flex items-center gap-2 mb-2">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="yellow" stroke="yellow" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
-                </svg>
-                <h3 className="text-xs sm:text-sm font-bold text-gray-900 m-0">Rate Your Installation</h3>
-              </div>
-              <p className="text-xs text-gray-500 leading-relaxed mb-4">
-                Once your technician Rahul Sharma completes the installation, please share your feedback to help us maintain high-quality doorstep service.
-              </p>
-
-              {ratingSubmitted ? (
-                <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5 text-center text-xs text-emerald-800 font-medium">
-                  ✓ Thank you! Your rating and feedback have been recorded.
-                </div>
-              ) : (
-                <form onSubmit={handleRatingSubmit} className="space-y-3">
-                  {/* Star row */}
-                  <div className="flex items-center justify-center gap-2 py-1">
-                    {[1, 2, 3, 4, 5].map((star) => (
+                      🧾 Invoice &amp; Print
+                    </button>
+                    {!isCancelled && stage < 5 && activeOrder?._id && (
                       <button
-                        key={star}
                         type="button"
-                        onMouseEnter={() => setHoverRating(star)}
-                        onMouseLeave={() => setHoverRating(0)}
-                        onClick={() => setRating(star)}
-                        className="bg-transparent border-none cursor-pointer p-0 text-xl transition-transform hover:scale-110"
+                        disabled={cancelling}
+                        onClick={handleCancelOrder}
+                        className="py-2.5 px-3 rounded-xl border border-red-200 bg-white hover:bg-red-50 text-red-600 text-xs font-bold cursor-pointer disabled:opacity-50"
                       >
-                        <span className={star <= (hoverRating || rating) ? 'text-amber-400' : 'text-gray-300'}>
-                          ★
-                        </span>
+                        {cancelling ? 'Cancelling...' : 'Cancel Order'}
                       </button>
-                    ))}
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* ── Invoice & Print Modal / Printable Sheet ── */}
+      {invoiceModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto print:static print:bg-white print:p-0 print:block">
+          <div className="bg-white rounded-2xl max-w-[760px] w-full p-6 sm:p-8 shadow-2xl space-y-6 print:shadow-none print:rounded-none print:max-w-full print:p-4">
+            {/* Modal Action Bar (hidden when printing) */}
+            <div className="flex items-center justify-between border-b border-gray-200 pb-4 print:hidden">
+              <h2 className="text-base font-extrabold text-gray-900 m-0">Tax Invoice</h2>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="px-4 py-2 rounded-xl bg-[#4361EE] hover:bg-[#3451de] text-white text-xs font-bold border-none cursor-pointer"
+                >
+                  🖨️ Print Invoice
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInvoiceModalOpen(false)}
+                  className="px-3 py-2 rounded-xl border border-gray-300 bg-white text-xs font-bold text-gray-700 cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+
+            {loadingInvoice || !invoiceData ? (
+              <div className="py-12 text-center text-sm text-gray-400">Generating invoice...</div>
+            ) : (
+              <div className="space-y-6 text-xs sm:text-sm">
+                {/* Invoice Header */}
+                <div className="flex flex-col sm:flex-row justify-between gap-4 border-b border-gray-200 pb-4">
+                  <div>
+                    <div className="text-xl font-black text-[#4361EE]">Apexguard ScreenCare</div>
+                    <p className="text-xs text-gray-500 m-0 mt-0.5">
+                      Doorstep Screen Protection &amp; Accessories
+                    </p>
+                  </div>
+                  <div className="sm:text-right text-xs space-y-0.5">
+                    <div className="font-extrabold text-gray-900">
+                      Invoice: <span className="font-mono">{invoiceData.invoiceNumber}</span>
+                    </div>
+                    <div className="text-gray-600">
+                      Order: <span className="font-mono">{invoiceData.orderNumber}</span>
+                    </div>
+                    <div className="text-gray-500">Date: {formatDateTime(invoiceData.orderDate)}</div>
+                    <div className="uppercase font-bold text-[#4361EE]">
+                      {invoiceData.customerType} •{' '}
+                      {invoiceData.paymentStatus === 'paid' ? 'PAID ONLINE' : 'CASH ON DELIVERY'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Billed To & Shipped To */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70 space-y-1">
+                    <div className="font-bold text-gray-400 uppercase text-[10px]">Billed To</div>
+                    <div className="font-bold text-gray-900">
+                      {invoiceData.billedTo?.businessName || invoiceData.billedTo?.name}
+                    </div>
+                    {invoiceData.billedTo?.gstin && (
+                      <div className="font-mono text-gray-700">GSTIN: {invoiceData.billedTo.gstin}</div>
+                    )}
+                    <div className="text-gray-600">{invoiceData.billedTo?.address}</div>
+                    {invoiceData.billedTo?.phone && (
+                      <div className="text-gray-600">Phone: {invoiceData.billedTo.phone}</div>
+                    )}
                   </div>
 
-                  <textarea
-                    rows={2}
-                    value={feedback}
-                    onChange={(e) => setFeedback(e.target.value)}
-                    placeholder="Optional written feedback..."
-                    className="w-full text-xs p-3 rounded-xl border border-gray-200 focus:border-[#2563EB] focus:ring-1 focus:ring-[#2563EB]/20 outline-none resize-none placeholder:text-gray-400 bg-gray-50/40"
-                  />
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70 space-y-1">
+                    <div className="font-bold text-gray-400 uppercase text-[10px]">Shipped / Installed At</div>
+                    <div className="font-bold text-gray-900">{invoiceData.shippedTo?.name}</div>
+                    <div className="text-gray-600">{invoiceData.shippedTo?.address}</div>
+                    {invoiceData.shippedTo?.phone && (
+                      <div className="text-gray-600">Phone: {invoiceData.shippedTo.phone}</div>
+                    )}
+                  </div>
+                </div>
 
-                  <button
-                    type="submit"
-                    className="w-full py-2.5 bg-[#059669] hover:bg-[#047857] text-white text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer border-none shadow-xs"
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                      <polyline points="20 6 9 17 4 12" />
-                    </svg>
-                    <span>Submit Rating</span>
-                  </button>
-                </form>
-              )}
-            </div>
+                {/* Items Table */}
+                <div className="overflow-x-auto border border-gray-200 rounded-xl">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-gray-50 border-b border-gray-200 text-gray-500 uppercase">
+                      <tr>
+                        <th className="py-2.5 px-3">Item</th>
+                        <th className="py-2.5 px-3">SKU</th>
+                        <th className="py-2.5 px-3 text-right">Qty</th>
+                        <th className="py-2.5 px-3 text-right">Rate</th>
+                        <th className="py-2.5 px-3 text-right">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {(invoiceData.items || []).map((it, idx) => (
+                        <tr key={idx}>
+                          <td className="py-2.5 px-3 font-semibold text-gray-900">{it.productName}</td>
+                          <td className="py-2.5 px-3 font-mono text-gray-500">{it.sku}</td>
+                          <td className="py-2.5 px-3 text-right">{it.quantity}</td>
+                          <td className="py-2.5 px-3 text-right">₹{Number(it.unitPrice).toLocaleString('en-IN')}</td>
+                          <td className="py-2.5 px-3 text-right font-bold">
+                            ₹{Number(it.totalPrice).toLocaleString('en-IN')}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Totals */}
+                <div className="flex justify-end">
+                  <div className="w-full sm:w-72 space-y-1.5 text-xs">
+                    <div className="flex justify-between text-gray-600">
+                      <span>Taxable Subtotal</span>
+                      <span>₹{Number(invoiceData.taxBreakdown?.taxableAmount || 0).toLocaleString('en-IN')}</span>
+                    </div>
+                    <div className="flex justify-between text-gray-600">
+                      <span>CGST (9%)</span>
+                      <span>₹{Number(invoiceData.taxBreakdown?.cgst || 0).toLocaleString('en-IN')}</span>
+                    </div>
+                    <div className="flex justify-between text-gray-600">
+                      <span>SGST (9%)</span>
+                      <span>₹{Number(invoiceData.taxBreakdown?.sgst || 0).toLocaleString('en-IN')}</span>
+                    </div>
+                    <div className="flex justify-between text-gray-600">
+                      <span>Delivery &amp; Installation</span>
+                      <span>
+                        {invoiceData.deliveryFee === 0 ? 'FREE' : `₹${invoiceData.deliveryFee}`}
+                      </span>
+                    </div>
+                    <div className="border-t border-gray-200 pt-2 flex justify-between text-base font-extrabold text-gray-900">
+                      <span>Grand Total</span>
+                      <span className="text-[#4361EE]">
+                        ₹{Number(invoiceData.grandTotal || 0).toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
-
-
-        {/* ── Footer ── */}
-        <footer className="text-center text-xs text-gray-400 pt-4">
-          © 2026 Apexguard Doorstep Services. All rights reserved.
-        </footer>
-      </div>
+      )}
     </div>
   )
 }
 
-export default function TrackInstallation(props) {
+export default function TrackInstallation({ bookingDetails }) {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-[#f8f9fb]" />}>
-      <TrackInstallationContent {...props} />
+    <Suspense
+      fallback={
+        <div className="min-h-screen flex items-center justify-center bg-[#f8f9fb]">
+          <div className="w-10 h-10 border-3 border-blue-200 border-t-[#4361EE] rounded-full animate-spin" />
+        </div>
+      }
+    >
+      <TrackInstallationContent bookingDetails={bookingDetails} />
     </Suspense>
   )
 }
-

@@ -1,5 +1,6 @@
 'use client'
 
+import { useState } from 'react'
 import { motion } from 'motion/react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '../_context/AuthContext'
@@ -9,7 +10,17 @@ export default function ProductCategories() {
   const router = useRouter()
   const { user } = useAuth()
 
+  const [toastMsg, setToastMsg] = useState('')
+
   const handleCategoryClick = (category) => {
+    if (user?.hasBusinessAccount) {
+      setToastMsg('You have a Business Account and cannot use Individual booking. Please prepare your Business plan first.')
+      setTimeout(() => {
+        setToastMsg('')
+        router.push('/business')
+      }, 1800)
+      return
+    }
     const targetUrl = `/book?step=1&category=${category}`
     if (!user) {
       router.push(`/login?redirect=${encodeURIComponent(targetUrl)}`)
@@ -23,6 +34,14 @@ export default function ProductCategories() {
       className="py-20 px-6 bg-slate-50/60 border-t border-gray-100 relative"
       id="buy-installation"
     >
+      {toastMsg && (
+        <div
+          role="alert"
+          className="fixed top-20 left-1/2 -translate-x-1/2 z-50 max-w-md bg-gray-900 text-white px-5 py-3.5 rounded-2xl shadow-xl text-xs sm:text-sm font-bold text-center"
+        >
+          ⚠️ {toastMsg}
+        </div>
+      )}
       {/* Secondary anchor for backwards compatibility */}
       <div id="product-categories" className="absolute -top-16" />
 

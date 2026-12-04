@@ -1,8 +1,10 @@
 import { Poppins, Open_Sans } from "next/font/google";
+import Script from "next/script";
 import { Suspense } from "react";
 import "./globals.css";
 import ConditionalNavbar from "./_components/ConditionalNavbar";
 import { AuthProvider } from "./_context/AuthContext";
+import { CartProvider } from "./_context/CartContext";
 
 const poppins = Poppins({
   weight: ["400", "500", "600", "700", "800", "900"],
@@ -33,11 +35,17 @@ export default function RootLayout({ children }) {
       </head>
       <body className="min-h-full flex flex-col font-sans">
         <AuthProvider>
-          <Suspense fallback={null}>
-            <ConditionalNavbar />
-          </Suspense>
-          {children}
+          <CartProvider>
+            <Suspense fallback={null}>
+              <ConditionalNavbar />
+            </Suspense>
+            {children}
+          </CartProvider>
         </AuthProvider>
+        <Script
+          src="https://checkout.razorpay.com/v1/checkout.js"
+          strategy="afterInteractive"
+        />
       </body>
     </html>
   );

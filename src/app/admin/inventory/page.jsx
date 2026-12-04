@@ -1,221 +1,334 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+import Image from 'next/image';
+import { adminFetch } from '../_lib/adminApi';
 
-const kpiCards = [
-  { label: 'Available units', value: 126, color: 'text-gray-900' },
-  { label: 'Reserved units', value: 14, color: 'text-gray-900' },
-  { label: 'Low-stock SKUs', value: 2, color: 'text-red-600' },
-];
-
-const inventoryData = [
-  {
-    sku: 'GLASS-S24',
-    protector: 'Tempered Glass',
-    phone: 'Galaxy S24',
-    onHand: 20,
-    reserved: 3,
-    available: 17,
-    threshold: 5,
-    lastUpdated: 'Today, 09:18',
-    lowStock: false,
-  },
-  {
-    sku: 'GLASS-IP15',
-    protector: 'Tempered Glass',
-    phone: 'iPhone 15',
-    onHand: 10,
-    reserved: 2,
-    available: 8,
-    threshold: 5,
-    lastUpdated: 'Today, 09:12',
-    lowStock: false,
-  },
-  {
-    sku: 'PRIV-S24U',
-    protector: 'Privacy Film',
-    phone: 'Galaxy S24 Ultra',
-    onHand: 3,
-    reserved: 2,
-    available: 1,
-    threshold: 5,
-    lastUpdated: 'Yesterday, 17:40',
-    lowStock: true,
-  },
-];
-
-const safeguardCards = [
-  {
-    icon: (
-      <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-[#4361EE]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
-      </svg>
-    ),
-    title: 'Add stock',
-    description: 'Record delivery reference and quantity.',
-    bg: 'bg-blue-50',
-    borderColor: 'border-blue-100',
-  },
-  {
-    icon: (
-      <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-orange-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01M10.29 3.86l-8.6 14.86A1 1 0 002.56 20h18.88a1 1 0 00.87-1.28l-8.6-14.86a1 1 0 00-1.72 0z" />
-      </svg>
-    ),
-    title: 'Record damage',
-    description: 'Reason required before reducing stock.',
-    bg: 'bg-orange-50',
-    borderColor: 'border-orange-100',
-  },
-  {
-    icon: (
-      <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-[#4361EE]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-      </svg>
-    ),
-    title: 'Correct inventory',
-    description: 'Manual corrections require an audit note.',
-    bg: 'bg-gray-50',
-    borderColor: 'border-gray-100',
-  },
-];
+const stockStatusConfig = {
+  in_stock: { label: 'In stock', style: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  low_stock: { label: 'Low stock', style: 'bg-amber-50 text-amber-700 border-amber-200' },
+  out_of_stock: { label: 'Out of stock', style: 'bg-red-50 text-red-700 border-red-200' },
+};
 
 export default function InventoryPage() {
+  const [items, setItems] = useState([]);
+  const [summary, setSummary] = useState({ totalAvailable: 0, outOfStockCount: 0, lowStockCount: 0, totalSkus: 0 });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [lowStockOnly, setLowStockOnly] = useState(false);
 
-  const filteredInventory = inventoryData.filter(
-    (item) =>
-      item.sku.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.phone.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  // Adjustment modal state
+  const [adjustTarget, setAdjustTarget] = useState(null);
+  const [adjustMode, setAdjustMode] = useState('add'); // 'add' | 'set'
+  const [adjustQty, setAdjustQty] = useState(10);
+  const [thresholdVal, setThresholdVal] = useState(10);
+  const [saving, setSaving] = useState(false);
+  const [actionMsg, setActionMsg] = useState('');
+
+  const loadInventory = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError('');
+      const params = new URLSearchParams();
+      params.set('limit', '100');
+      if (searchQuery.trim()) params.set('search', searchQuery.trim());
+      if (lowStockOnly) params.set('lowStockOnly', 'true');
+
+      const res = await adminFetch(`/admin/inventory?${params.toString()}`);
+      setItems(res.data || []);
+      if (res.summary) setSummary(res.summary);
+    } catch (err) {
+      setError(err.message || 'Failed to load stock inventory');
+    } finally {
+      setLoading(false);
+    }
+  }, [searchQuery, lowStockOnly]);
+
+  useEffect(() => {
+    const t = setTimeout(loadInventory, 200);
+    return () => clearTimeout(t);
+  }, [loadInventory]);
+
+  const openAdjustModal = (stockItem, mode = 'add') => {
+    setAdjustTarget(stockItem);
+    setAdjustMode(mode);
+    setAdjustQty(mode === 'set' ? stockItem.quantity : 10);
+    setThresholdVal(stockItem.lowStockThreshold ?? 10);
+  };
+
+  const handleSaveAdjustment = async (e) => {
+    e.preventDefault();
+    if (!adjustTarget?.productId?._id) return;
+
+    try {
+      setSaving(true);
+      const body = { lowStockThreshold: Number(thresholdVal) };
+      if (adjustMode === 'add') {
+        body.addStock = Math.abs(parseInt(adjustQty, 10) || 0);
+      } else {
+        body.quantity = Math.max(0, parseInt(adjustQty, 10) || 0);
+      }
+
+      await adminFetch(`/admin/inventory/${adjustTarget.productId._id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      });
+
+      setActionMsg(`Stock updated for ${adjustTarget.productId.sku}`);
+      setAdjustTarget(null);
+      await loadInventory();
+    } catch (err) {
+      alert(err.message || 'Failed to update stock');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const kpiCards = [
+    { label: 'Total stock units', value: summary.totalAvailable, color: 'text-gray-900' },
+    { label: 'Tracked SKUs', value: summary.totalSkus || items.length, color: 'text-[#4361EE]' },
+    { label: 'Low / out of stock SKUs', value: summary.lowStockCount, color: 'text-red-600' },
+  ];
 
   return (
-    <div className="p-6 lg:p-8 space-y-6">
+    <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-gray-900">Inventory management</h1>
           <p className="text-sm text-gray-500 mt-1">
-            Available stock = stock on hand − reserved stock.
+            Live Stock records from MongoDB — tracks quantity, category type, low-stock threshold, and status.
           </p>
         </div>
         <div className="flex items-center gap-3 shrink-0">
-          <button className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors">
-            Stock history
+          <button
+            type="button"
+            onClick={() => setLowStockOnly((prev) => !prev)}
+            className={`px-4 py-2 text-sm font-medium rounded-lg border transition-colors cursor-pointer ${
+              lowStockOnly
+                ? 'bg-red-50 text-red-700 border-red-200'
+                : 'text-gray-700 bg-white border-gray-300 hover:bg-gray-50'
+            }`}
+          >
+            {lowStockOnly ? 'Showing low stock only' : 'Filter low stock'}
           </button>
-          <button className="px-4 py-2 text-sm font-medium text-white bg-[#4361EE] rounded-lg hover:bg-[#3a56d4] transition-colors">
-            Adjust stock
+          <button
+            type="button"
+            onClick={loadInventory}
+            className="px-4 py-2 text-sm font-medium text-white bg-[#4361EE] rounded-lg hover:bg-[#3a56d4] border-none cursor-pointer"
+          >
+            Refresh stock
           </button>
         </div>
       </div>
 
+      {actionMsg && (
+        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm flex items-center justify-between">
+          <span>{actionMsg}</span>
+          <button
+            type="button"
+            onClick={() => setActionMsg('')}
+            className="text-xs font-bold text-emerald-700 bg-transparent border-none cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {error && (
+        <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm flex items-center justify-between">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={loadInventory}
+            className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-red-100 text-red-800 border-none cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {kpiCards.map((card) => (
-          <div
-            key={card.label}
-            className="bg-white border border-gray-200 rounded-xl p-5"
-          >
+          <div key={card.label} className="bg-white border border-gray-200 rounded-xl p-5">
             <p className="text-sm text-gray-500 mb-1">{card.label}</p>
             <p className={`text-3xl font-bold ${card.color}`}>{card.value}</p>
           </div>
         ))}
       </div>
 
-      {/* Protector Inventory Table */}
+      {/* Stock Table */}
       <div className="bg-white border border-gray-200 rounded-xl">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between p-5 pb-4 gap-3">
-          <h2 className="text-lg font-semibold text-gray-900">Protector inventory</h2>
-          <div className="relative">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-            </svg>
-            <input
-              type="text"
-              placeholder="Search SKU or model"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-9 pr-4 py-2 text-sm border border-gray-300 rounded-lg w-full sm:w-64 focus:outline-none focus:ring-2 focus:ring-[#4361EE]/30 focus:border-[#4361EE] transition-colors"
-            />
-          </div>
+          <h2 className="text-lg font-semibold text-gray-900">Product stock ({items.length})</h2>
+          <input
+            type="text"
+            placeholder="Search SKU or product name"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="px-4 py-2 text-sm border border-gray-300 rounded-lg w-full sm:w-64 focus:outline-none focus:ring-2 focus:ring-[#4361EE]/30 focus:border-[#4361EE]"
+          />
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-t border-gray-200 bg-gray-50/60">
+                <th className="text-left font-medium text-gray-500 px-5 py-3">Product</th>
                 <th className="text-left font-medium text-gray-500 px-5 py-3">SKU</th>
-                <th className="text-left font-medium text-gray-500 px-5 py-3">Protector</th>
-                <th className="text-left font-medium text-gray-500 px-5 py-3">Compatible phone</th>
-                <th className="text-right font-medium text-gray-500 px-5 py-3">On hand</th>
-                <th className="text-right font-medium text-gray-500 px-5 py-3">Reserved</th>
-                <th className="text-right font-medium text-gray-500 px-5 py-3">Available</th>
+                <th className="text-left font-medium text-gray-500 px-5 py-3">Category</th>
+                <th className="text-left font-medium text-gray-500 px-5 py-3">Phone model</th>
+                <th className="text-right font-medium text-gray-500 px-5 py-3">Quantity</th>
                 <th className="text-right font-medium text-gray-500 px-5 py-3">Threshold</th>
-                <th className="text-left font-medium text-gray-500 px-5 py-3">Last updated</th>
+                <th className="text-left font-medium text-gray-500 px-5 py-3">Status</th>
+                <th className="text-right font-medium text-gray-500 px-5 py-3">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {filteredInventory.map((item) => (
-                <tr key={item.sku} className="hover:bg-gray-50/50 transition-colors">
-                  <td className="px-5 py-3.5">
-                    <span className={`font-medium ${item.lowStock ? 'text-[#4361EE]' : 'text-gray-900'}`}>
-                      {item.sku}
-                    </span>
-                  </td>
-                  <td className="px-5 py-3.5 text-gray-700">{item.protector}</td>
-                  <td className="px-5 py-3.5 text-gray-700">{item.phone}</td>
-                  <td className="px-5 py-3.5 text-right text-gray-900 font-medium">{item.onHand}</td>
-                  <td className="px-5 py-3.5 text-right text-gray-700">{item.reserved}</td>
-                  <td className="px-5 py-3.5 text-right">
-                    <span
-                      className={`font-medium ${
-                        item.available < item.threshold ? 'text-red-600' : 'text-gray-900'
-                      }`}
-                    >
-                      {item.available}
-                    </span>
-                  </td>
-                  <td className="px-5 py-3.5 text-right text-gray-700">{item.threshold}</td>
-                  <td className="px-5 py-3.5 text-gray-500">{item.lastUpdated}</td>
-                </tr>
-              ))}
-              {filteredInventory.length === 0 && (
+              {loading ? (
                 <tr>
                   <td colSpan={8} className="px-5 py-8 text-center text-gray-400">
-                    No items match your search.
+                    Loading stock records...
                   </td>
                 </tr>
+              ) : items.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="px-5 py-8 text-center text-gray-400">
+                    No stock records found.
+                  </td>
+                </tr>
+              ) : (
+                items.map((st) => {
+                  const prod = st.productId || {};
+                  const badge = stockStatusConfig[st.status] || stockStatusConfig.in_stock;
+                  return (
+                    <tr key={st._id} className="hover:bg-gray-50/50 transition-colors">
+                      <td className="px-5 py-3.5">
+                        <div className="flex items-center gap-3">
+                          <div className="w-9 h-9 rounded-lg bg-gray-50 border border-gray-200 flex items-center justify-center shrink-0 overflow-hidden">
+                            {prod.image ? (
+                              <Image
+                                src={prod.image}
+                                alt={prod.name || 'Product'}
+                                width={36}
+                                height={36}
+                                className="w-full h-full object-contain"
+                                unoptimized
+                              />
+                            ) : (
+                              <span className="text-sm">📦</span>
+                            )}
+                          </div>
+                          <span className="text-gray-900 font-medium max-w-[200px] truncate">
+                            {prod.name || '—'}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-5 py-3.5 font-mono text-xs text-gray-700">{prod.sku || '—'}</td>
+                      <td className="px-5 py-3.5">
+                        <span className="inline-flex px-2 py-0.5 rounded bg-blue-50 text-[#4361EE] text-xs font-medium capitalize">
+                          {(st.categoryType || prod.categoryId?.name || 'other').replace(/-/g, ' ')}
+                        </span>
+                      </td>
+                      <td className="px-5 py-3.5 text-gray-700">
+                        {prod.phoneModelId?.brandId?.name ? `${prod.phoneModelId.brandId.name} ` : ''}
+                        {prod.phoneModelId?.name || '—'}
+                      </td>
+                      <td className="px-5 py-3.5 text-right font-bold text-gray-900">{st.quantity}</td>
+                      <td className="px-5 py-3.5 text-right text-gray-600">{st.lowStockThreshold}</td>
+                      <td className="px-5 py-3.5">
+                        <span className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium border ${badge.style}`}>
+                          {badge.label}
+                        </span>
+                      </td>
+                      <td className="px-5 py-3.5 text-right space-x-2 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => openAdjustModal(st, 'add')}
+                          className="text-xs font-semibold text-[#4361EE] hover:underline bg-transparent border-none cursor-pointer"
+                        >
+                          + Stock
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openAdjustModal(st, 'set')}
+                          className="text-xs font-semibold text-gray-600 hover:underline bg-transparent border-none cursor-pointer"
+                        >
+                          Set
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
       </div>
 
-      {/* Adjustment Safeguards */}
-      <div>
-        <h2 className="text-lg font-semibold text-gray-900 mb-4">Adjustment safeguards</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          {safeguardCards.map((card) => (
-            <button
-              key={card.title}
-              className={`${card.bg} border ${card.borderColor} rounded-xl p-5 text-left hover:shadow-sm transition-shadow group`}
-            >
-              <div className="flex items-center gap-3 mb-2">
-                <div className="shrink-0">{card.icon}</div>
-                <h3 className="font-semibold text-gray-900">{card.title}</h3>
+      {/* Adjust Stock Modal */}
+      {adjustTarget && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl">
+            <h3 className="text-lg font-bold text-gray-900 mb-1">
+              {adjustMode === 'add'
+                ? 'Add incoming stock'
+                : 'Set exact stock & threshold'}
+            </h3>
+            <p className="text-xs text-gray-500 font-mono mb-4">
+              {adjustTarget.productId?.sku} · Current quantity: {adjustTarget.quantity}
+            </p>
+            <form onSubmit={handleSaveAdjustment} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  {adjustMode === 'add'
+                    ? 'Units to add'
+                    : 'New total quantity'}
+                </label>
+                <input
+                  required
+                  type="number"
+                  min="0"
+                  value={adjustQty}
+                  onChange={(e) => setAdjustQty(e.target.value)}
+                  className="w-full rounded-lg border border-gray-300 p-2.5 text-sm"
+                />
               </div>
-              <p className="text-sm text-gray-600 ml-9">{card.description}</p>
-            </button>
-          ))}
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Low-stock alert threshold
+                </label>
+                <input
+                  required
+                  type="number"
+                  min="0"
+                  value={thresholdVal}
+                  onChange={(e) => setThresholdVal(e.target.value)}
+                  className="w-full rounded-lg border border-gray-300 p-2.5 text-sm"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setAdjustTarget(null)}
+                  className="px-4 py-2 rounded-lg border border-gray-300 text-sm font-medium text-gray-700 bg-white cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-4 py-2 rounded-lg bg-[#4361EE] text-white text-sm font-medium border-none cursor-pointer disabled:opacity-60"
+                >
+                  {saving ? 'Updating...' : 'Save adjustment'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

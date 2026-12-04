@@ -3,6 +3,9 @@
 import { useState, useEffect, useCallback } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
 import Image from 'next/image'
+import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
+import { useCart } from '../_context/CartContext'
 
 // Helper to extract or synthesize modern consumer-ready features from MongoDB product document
 export function extractProductFeatures(item) {
@@ -105,9 +108,89 @@ export default function Step2Protector({
   selectedProtector,
   onSelectProtector,
   onNext,
+  checkoutHref = '/cart?type=consumer',
 }) {
-  const targetCategory = selectedCategory || 'tempered-glass'
-  const activePhoneId = selectedPhone?._id || selectedPhone?.id
+  const searchParams = useSearchParams()
+  const urlPhoneId = searchParams?.get('phoneId')
+  const urlCategory = searchParams?.get('category')
+  const targetCategory = urlCategory
+    ? urlCategory.toLowerCase() === '6b10f01d44e87755d2245207' ||
+      urlCategory.toLowerCase().includes('decorate') ||
+      urlCategory.toLowerCase().includes('kit')
+      ? '6b10f01d44e87755d2245207'
+      : urlCategory.toLowerCase().includes('flip')
+      ? 'flip-cover'
+      : 'tempered-glass'
+    : selectedCategory === 'decorate-me-kit'
+    ? '6b10f01d44e87755d2245207'
+    : selectedCategory || 'tempered-glass'
+  const activePhoneId = urlPhoneId || selectedPhone?._id || selectedPhone?.id
+  const { addToCart, updateQuantity, removeItem, itemCount, items: cartItems, subtotal: cartSubtotal } = useCart()
+  const [addingId, setAddingId] = useState(null)
+  const [updatingCartId, setUpdatingCartId] = useState(null)
+  const [addedFeedback, setAddedFeedback] = useState({})
+  const [cartError, setCartError] = useState('')
+  const [toast, setToast] = useState(null)
+  const [quantities, setQuantities] = useState({})
+  const [cartQtyDrafts, setCartQtyDrafts] = useState({})
+
+  const showToast = useCallback((message, type = 'error') => {
+    setToast({ message, type })
+  }, [])
+
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => setToast(null), 3500)
+    return () => clearTimeout(t)
+  }, [toast])
+
+  const handleCartQtyChange = async (productId, nextQty) => {
+    try {
+      setCartError('')
+      setUpdatingCartId(productId)
+      if (nextQty <= 0) {
+        await removeItem(productId)
+      } else {
+        await updateQuantity(productId, nextQty)
+      }
+      setCartQtyDrafts((prev) => {
+        const copy = { ...prev }
+        delete copy[productId]
+        return copy
+      })
+    } catch (err) {
+      const msg = err.message || 'Could not update cart quantity'
+      setCartError(msg)
+      showToast(msg, 'error')
+    } finally {
+      setUpdatingCartId(null)
+    }
+  }
+
+  const getProductQty = (productId) => quantities[productId] || 1
+  const setProductQty = (productId, rawValue, maxStock) => {
+    if (rawValue === '') {
+      setQuantities((prev) => ({ ...prev, [productId]: '' }))
+      return
+    }
+    const parsed = parseInt(rawValue, 10)
+    if (isNaN(parsed)) return
+    const minClamped = Math.max(1, parsed)
+    if (typeof maxStock === 'number' && maxStock > 0 && minClamped > maxStock) {
+      showToast(`Only ${maxStock} unit(s) available in stock`, 'error')
+    }
+    const capped = typeof maxStock === 'number' && maxStock > 0 ? Math.min(minClamped, maxStock) : minClamped
+    setQuantities((prev) => ({ ...prev, [productId]: capped }))
+  }
+  const adjustProductQty = (productId, delta, maxStock) => {
+    const current = parseInt(quantities[productId], 10) || 1
+    const nextVal = Math.max(1, current + delta)
+    if (typeof maxStock === 'number' && maxStock > 0 && nextVal > maxStock) {
+      showToast(`Only ${maxStock} unit(s) available in stock`, 'error')
+    }
+    const capped = typeof maxStock === 'number' && maxStock > 0 ? Math.min(nextVal, maxStock) : nextVal
+    setQuantities((prev) => ({ ...prev, [productId]: capped }))
+  }
 
   // Initialize products from cached localStorage if it matches current phone and category
   const [products, setProducts] = useState(() => {
@@ -203,17 +286,20 @@ export default function Step2Protector({
     ? `${activePhone.brand || ''} ${activePhone.model || ''}`.trim()
     : 'Selected Device'
 
-  // Fetch products from backend for this phone and category
+  // Fetch products from backend for this phone and category (URL params take priority)
   const fetchProducts = useCallback(async () => {
-    let phone = selectedPhone
-    if (!phone && typeof window !== 'undefined') {
+    let phoneId = urlPhoneId || selectedPhone?._id || selectedPhone?.id
+    if (!phoneId && typeof window !== 'undefined') {
       try {
         const savedPhone = localStorage.getItem('screencare_selected_phone')
-        if (savedPhone) phone = JSON.parse(savedPhone)
+        if (savedPhone) {
+          const parsed = JSON.parse(savedPhone)
+          phoneId = parsed._id || parsed.id
+        }
       } catch (e) {}
     }
 
-    if (!phone?._id && !phone?.id) {
+    if (!phoneId) {
       setLoading(false)
       return
     }
@@ -222,8 +308,7 @@ export default function Step2Protector({
       setLoading(true)
       setError(null)
       const backendUrl = process.env.NEXT_PUBLIC_BACKENDURL || 'http://localhost:4000'
-      const phoneId = phone._id || phone.id
-      const currentCat = selectedCategory || 'tempered-glass'
+      const currentCat = targetCategory || 'tempered-glass'
       const catParam = `?category=${encodeURIComponent(currentCat)}`
 
       const res = await fetch(`${backendUrl}/phone/${phoneId}/accessories${catParam}`, {
@@ -287,6 +372,7 @@ export default function Step2Protector({
             (isFlip ? 'Flip Cover' : 'Tempered Glass'),
           specifications: item.specifications || {},
           features: itemFeatures,
+          rating: item.rating || { average: 4.8, count: 0 },
           stock: {
             ...rawStock,
             quantity,
@@ -343,7 +429,7 @@ export default function Step2Protector({
     } finally {
       setLoading(false)
     }
-  }, [selectedPhone, selectedCategory, onSelectProtector])
+  }, [urlPhoneId, targetCategory, selectedPhone, selectedCategory, onSelectProtector])
 
   useEffect(() => {
     fetchProducts()
@@ -356,9 +442,59 @@ export default function Step2Protector({
     }
   }
 
-  const handleContinue = () => {
+  const handleAddToCart = async (e, item) => {
+    e.stopPropagation()
+    const productId = item._id || item.id
+    if (!productId) return
+    const qty = parseInt(getProductQty(productId), 10) || 1
+    if (typeof item.availableQuantity === 'number' && item.availableQuantity >= 0 && qty > item.availableQuantity) {
+      const msg =
+        item.availableQuantity === 0
+          ? `${item.name} is currently out of stock`
+          : `Only ${item.availableQuantity} unit(s) available in stock for ${item.name}`
+      setCartError(msg)
+      showToast(msg, 'error')
+      return
+    }
+    try {
+      setCartError('')
+      setAddingId(productId)
+      const res = await addToCart(productId, qty)
+      setAddedFeedback((prev) => ({ ...prev, [productId]: true }))
+      setTimeout(() => {
+        setAddedFeedback((prev) => ({ ...prev, [productId]: false }))
+      }, 2500)
+
+      const isBusinessOrder =
+        typeof window !== 'undefined' &&
+        localStorage.getItem('screencare_order_type') === 'business'
+      const offerStatus = res?.data?.offerStatus
+      if (!isBusinessOrder && offerStatus?.eligibleProduct && offerStatus?.offerEndedByOthers) {
+        showToast(
+          'Someone else purchased the item before you! The Top-10 free sticker offer has ended.',
+          'error'
+        )
+      }
+    } catch (err) {
+      const msg = err.message || 'Could not add item to cart'
+      setCartError(msg)
+      showToast(msg, 'error')
+    } finally {
+      setAddingId(null)
+    }
+  }
+
+  const handleContinue = async () => {
     if (selectedProtector && typeof window !== 'undefined') {
       localStorage.setItem('screencare_selected_protector', JSON.stringify(selectedProtector))
+      if (itemCount === 0) {
+        const productId = selectedProtector._id || selectedProtector.id
+        if (productId) {
+          try {
+            await addToCart(productId, 1)
+          } catch {}
+        }
+      }
     }
     onNext()
   }
@@ -371,6 +507,26 @@ export default function Step2Protector({
       transition={{ duration: 0.4 }}
       className="max-w-[1050px] mx-auto pt-10 pb-28 px-6 font-sans text-gray-800"
     >
+      {/* ── Stock / Error Toast Notification ── */}
+      {toast && (
+        <div
+          role="alert"
+          className={`fixed top-20 right-4 z-50 max-w-sm text-white px-4 py-3 rounded-2xl shadow-lg flex items-center gap-3 text-xs sm:text-sm font-bold ${
+            toast.type === 'info' ? 'bg-emerald-600' : 'bg-red-600'
+          }`}
+        >
+          <span className="shrink-0">{toast.type === 'info' ? '✓' : '⚠️'}</span>
+          <span className="flex-1">{toast.message}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            className="text-white/80 hover:text-white bg-transparent border-none cursor-pointer font-bold text-base leading-none p-0"
+            aria-label="Close notification"
+          >
+            ×
+          </button>
+        </div>
+      )}
       {/* ── Section Header (Enlarged fonts) ── */}
       <div className="mb-7">
         <span className="block text-xs sm:text-sm font-extrabold tracking-wider text-[#4361EE] uppercase mb-2">
@@ -449,12 +605,11 @@ export default function Step2Protector({
           {/* Product Cards List */}
           {!loading &&
             products.map((item) => {
-              const isSelected =
-                (selectedProtector?._id && selectedProtector._id === item._id) ||
-                (selectedProtector?.id && selectedProtector.id === item.id)
-
+              const isBusinessOrder = checkoutHref.includes('type=business')
               const stockQty = item.stock?.quantity ?? item.stock?.availableQuantity ?? 50
-              const isLowStock = stockQty < 10 && stockQty > 0
+              const isLowStock = isBusinessOrder
+                ? stockQty < 10 && stockQty > 0
+                : stockQty <= 5 && stockQty > 0
               const featuresList =
                 Array.isArray(item.features) && item.features.length > 0
                   ? item.features
@@ -468,12 +623,7 @@ export default function Step2Protector({
               return (
                 <div
                   key={item.id}
-                  onClick={() => handleSelectProduct(item)}
-                  className={`relative rounded-3xl p-6 sm:p-7 md:p-8 border transition-all duration-200 cursor-pointer select-none group ${
-                    isSelected
-                      ? 'bg-gradient-to-br from-blue-50/40 via-white to-indigo-50/20 border-[#4361EE] ring-2 ring-[#4361EE]/20 shadow-[0_10px_30px_rgba(67,97,238,0.14)]'
-                      : 'bg-white border-gray-200/90 hover:border-gray-300 hover:shadow-[0_8px_25px_rgba(0,0,0,0.05)]'
-                  }`}
+                  className="relative rounded-3xl p-6 sm:p-7 md:p-8 border transition-all duration-200 select-none group bg-white border-gray-200/90 hover:border-gray-300 hover:shadow-[0_8px_25px_rgba(0,0,0,0.05)]"
                 >
                   {/* Top Bar: Badges, SKU, Stock, and Select State */}
                   <div className="flex items-center justify-between gap-3 flex-wrap mb-4 pb-3 border-b border-gray-150/70">
@@ -499,7 +649,7 @@ export default function Step2Protector({
                       ) : item.inStock ? (
                         <span className="text-xs font-semibold px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200/80">
                           <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                          In Stock ({stockQty} units)
+                          {isBusinessOrder ? `In Stock (${stockQty} units)` : 'In Stock'}
                         </span>
                       ) : (
                         <span className="text-xs font-semibold px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 bg-rose-50 text-rose-700 border border-rose-200">
@@ -514,38 +664,68 @@ export default function Step2Protector({
 
                   {/* Middle Content: Image + Details */}
                   <div className="flex flex-col sm:flex-row items-start gap-6 mb-5">
-                    {/* Modern Product Image Container with Zoom Preview Trigger */}
-                    <div
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        handleOpenPreview(item)
-                      }}
-                      className="w-36 h-36 sm:w-44 sm:h-44 rounded-2xl bg-white border border-gray-200/80 p-3 shrink-0 flex items-center justify-center relative overflow-hidden shadow-2xs group/img cursor-zoom-in hover:border-[#4361EE] hover:shadow-md transition-all"
-                      title="Click to preview & zoom"
-                    >
-                      <Image
-                        src={item.image}
-                        alt={item.name}
-                        width={170}
-                        height={170}
-                        className="w-full h-full object-contain group-hover/img:scale-105 transition-transform duration-300"
-                        unoptimized
-                      />
-                      {/* Hover Zoom Overlay Pill */}
-                      <div className="absolute inset-0 bg-black/35 backdrop-blur-[1.5px] opacity-0 group-hover/img:opacity-100 transition-opacity flex items-center justify-center">
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white text-gray-900 text-xs font-bold shadow-lg">
-                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                            <circle cx="11" cy="11" r="8" />
-                            <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                            <line x1="11" y1="8" x2="11" y2="14" />
-                            <line x1="8" y1="11" x2="14" y2="11" />
-                          </svg>
-                          <span>Preview & Zoom</span>
+                    {/* Left Column: Product Image + Star Rating Below Image */}
+                    <div className="flex flex-col items-center shrink-0 gap-2 w-36 sm:w-44">
+                      {/* Modern Product Image Container with Zoom Preview Trigger */}
+                      <div
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          handleOpenPreview(item)
+                        }}
+                        className="w-36 h-36 sm:w-44 sm:h-44 rounded-2xl bg-white border border-gray-200/80 p-3 flex items-center justify-center relative overflow-hidden shadow-2xs group/img cursor-zoom-in hover:border-[#4361EE] hover:shadow-md transition-all"
+                        title="Click to preview & zoom"
+                      >
+                        <Image
+                          src={item.image}
+                          alt={item.name}
+                          width={170}
+                          height={170}
+                          className="w-full h-full object-contain group-hover/img:scale-105 transition-transform duration-300"
+                          unoptimized
+                        />
+                        {/* Hover Zoom Overlay Pill */}
+                        <div className="absolute inset-0 bg-black/35 backdrop-blur-[1.5px] opacity-0 group-hover/img:opacity-100 transition-opacity flex items-center justify-center">
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white text-gray-900 text-xs font-bold shadow-lg">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                              <circle cx="11" cy="11" r="8" />
+                              <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                              <line x1="11" y1="8" x2="11" y2="14" />
+                              <line x1="8" y1="11" x2="14" y2="11" />
+                            </svg>
+                            <span>Preview & Zoom</span>
+                          </span>
+                        </div>
+                        <span className="absolute bottom-2 left-2 text-[10px] font-bold text-gray-500 bg-white/90 backdrop-blur-xs px-2 py-0.5 rounded border border-gray-200/60 shadow-2xs">
+                          100% Genuine
                         </span>
                       </div>
-                      <span className="absolute bottom-2 left-2 text-[10px] font-bold text-gray-500 bg-white/90 backdrop-blur-xs px-2 py-0.5 rounded border border-gray-200/60 shadow-2xs">
-                        100% Genuine
-                      </span>
+
+                      {/* Star Rating Below Image (display-only) */}
+                      <div className="flex flex-col items-center gap-1 text-center mt-1 select-none">
+                        <div className="inline-flex items-center gap-1" aria-label={`Rated ${Number(item.rating?.average ?? 4.8).toFixed(1)} out of 5`}>
+                          {[1, 2, 3, 4, 5].map((star) => {
+                            const avg = Number(item.rating?.average ?? 4.8)
+                            const filled = star <= Math.round(avg)
+                            return (
+                              <span
+                                key={star}
+                                aria-hidden="true"
+                                className={`text-2xl leading-none ${
+                                  filled ? 'text-amber-400' : 'text-gray-300'
+                                }`}
+                              >
+                                ★
+                              </span>
+                            )
+                          })}
+                        </div>
+                        <div className="text-sm font-bold text-gray-800">
+                          {Number(item.rating?.average ?? 4.8).toFixed(1)}{' '}
+                          <span className="text-xs text-gray-400 font-medium">
+                            ({item.rating?.count ?? 0})
+                          </span>
+                        </div>
+                      </div>
                     </div>
 
                     {/* Product Heading & Description */}
@@ -619,137 +799,244 @@ export default function Step2Protector({
                       </span>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        handleSelectProduct(item)
-                      }}
-                      className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-sm transition-all border-none cursor-pointer ${
-                        isSelected
-                          ? 'bg-[#4361EE] text-white shadow-md hover:bg-[#3451de]'
-                          : 'bg-gray-100 text-gray-800 hover:bg-[#4361EE] hover:text-white'
-                      }`}
-                    >
-                      {isSelected ? (
-                        <>
-                          <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
-                            <path
-                              d="M3.5 8.5L6.5 11.5L12.5 5.5"
-                              stroke="currentColor"
-                              strokeWidth="2.5"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            />
-                          </svg>
-                          <span>Selected Protection</span>
-                        </>
-                      ) : (
-                        <span>Select Protection</span>
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                      {item.inStock && (
+                        <div
+                          className="inline-flex items-center border border-gray-200 rounded-xl bg-gray-50 overflow-hidden"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              adjustProductQty(item._id || item.id, -1, item.availableQuantity)
+                            }}
+                            disabled={getProductQty(item._id || item.id) <= 1}
+                            className="w-8 h-9 flex items-center justify-center text-sm font-bold text-gray-700 hover:bg-gray-200/70 bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            aria-label="Decrease quantity"
+                          >
+                            −
+                          </button>
+                          <input
+                            type="number"
+                            min={1}
+                            max={item.availableQuantity > 0 ? item.availableQuantity : undefined}
+                            value={quantities[item._id || item.id] ?? 1}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) =>
+                              setProductQty(item._id || item.id, e.target.value, item.availableQuantity)
+                            }
+                            onBlur={(e) => {
+                              if (!e.target.value || parseInt(e.target.value, 10) < 1) {
+                                setProductQty(item._id || item.id, '1', item.availableQuantity)
+                              }
+                            }}
+                            aria-label="Stock quantity"
+                            className="w-12 h-9 text-center text-sm font-extrabold text-gray-900 bg-transparent border-x border-gray-200 outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              adjustProductQty(item._id || item.id, 1, item.availableQuantity)
+                            }}
+                            disabled={
+                              typeof item.availableQuantity === 'number' &&
+                              item.availableQuantity > 0 &&
+                              getProductQty(item._id || item.id) >= item.availableQuantity
+                            }
+                            className="w-8 h-9 flex items-center justify-center text-sm font-bold text-gray-700 hover:bg-gray-200/70 bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            aria-label="Increase quantity"
+                          >
+                            +
+                          </button>
+                        </div>
                       )}
-                    </button>
+                      <button
+                        type="button"
+                        disabled={!item.inStock || addingId === (item._id || item.id)}
+                        onClick={(e) => handleAddToCart(e, item)}
+                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm transition-all border-none bg-[#4361EE] text-white hover:bg-[#3451de] shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        {addingId === (item._id || item.id) ? (
+                          <span>Adding...</span>
+                        ) : addedFeedback[item._id || item.id] ? (
+                          <span>✓ Added to Cart</span>
+                        ) : (
+                          <span>+ Add to Cart</span>
+                        )}
+                      </button>
+                    </div>
                   </div>
                 </div>
               )
             })}
+
+          {cartError && (
+            <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-center justify-between">
+              <span>{cartError}</span>
+              <button
+                type="button"
+                onClick={() => setCartError('')}
+                className="text-red-500 font-bold bg-transparent border-none cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {itemCount > 0 && (
+            <div className="p-4 rounded-2xl bg-blue-50/60 border border-blue-200 flex items-center justify-between gap-3 flex-wrap">
+              <span className="text-sm font-semibold text-gray-800">
+                You have <strong className="text-[#4361EE]">{itemCount}</strong> item{itemCount > 1 ? 's' : ''} in your cart.
+              </span>
+            </div>
+          )}
         </div>
 
-        {/* Right Column: Your Selection Summary Box */}
+        {/* Right Column: Your Cart Summary Box with Scrollbar & Full Details */}
         <div>
-          <div className="bg-white border border-gray-200/90 rounded-3xl p-6 shadow-[0_2px_12px_rgba(0,0,0,0.03)] space-y-4 sticky top-24">
-            <h4 className="text-base sm:text-lg font-bold text-gray-900 m-0 pb-1">
-              Your selection
-            </h4>
-
-            {/* Selected Phone */}
-            <div className="bg-gray-50/80 rounded-2xl p-4 border border-gray-150">
-              <div className="text-[11px] text-gray-400 font-bold uppercase tracking-wider">
-                Target Device
-              </div>
-              <div className="text-base font-extrabold text-gray-900 mt-0.5">
-                {currentPhoneName}
-              </div>
+          <div className="bg-white border border-gray-200/90 rounded-3xl p-6 shadow-[0_2px_12px_rgba(0,0,0,0.03)] space-y-4 sticky top-24 max-h-[calc(100vh-7rem)] flex flex-col">
+            <div className="flex items-center justify-between pb-1 shrink-0">
+              <h4 className="text-base sm:text-lg font-bold text-gray-900 m-0">
+                Your Cart ({itemCount})
+              </h4>
+              {itemCount > 0 && (
+                <span className="text-sm font-extrabold text-[#4361EE]">
+                  ₹{cartSubtotal.toLocaleString('en-IN')}
+                </span>
+              )}
             </div>
 
-            {/* Selected Product with Thumbnail */}
-            <div className="bg-gray-50/80 rounded-2xl p-4 border border-gray-150">
-              <div className="text-[11px] text-gray-400 font-bold uppercase tracking-wider mb-2.5">
-                Chosen Protection
+            {/* Scrollable Cart Items List with Full Details */}
+            <div className="bg-gray-50/80 rounded-2xl p-4 border border-gray-150 space-y-3 overflow-y-auto max-h-[420px] pr-2 flex-1">
+              <div className="text-[11px] text-gray-400 font-bold uppercase tracking-wider">
+                Added to Cart
               </div>
-              <div className="flex items-start gap-3.5">
-                {selectedProtector?.image && (
-                  <div
-                    onClick={() => handleOpenPreview(selectedProtector)}
-                    className="w-14 h-14 rounded-xl overflow-hidden bg-white border border-gray-200/80 p-1 shrink-0 flex items-center justify-center cursor-zoom-in hover:border-[#4361EE] hover:shadow-xs transition-all"
-                    title="Click to preview & zoom"
-                  >
-                    <Image
-                      src={selectedProtector.image}
-                      alt={selectedProtector.name || ''}
-                      width={52}
-                      height={52}
-                      className="w-full h-full object-contain"
-                      unoptimized
-                    />
-                  </div>
-                )}
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-bold text-gray-900 leading-snug line-clamp-2">
-                    {selectedProtector?.name || 'Please select a protector'}
-                  </div>
+              {cartItems.length === 0 ? (
+                <p className="text-xs text-gray-500 m-0">
+                  No accessories in cart yet. Click <strong>+ Add to Cart</strong> on any product.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {cartItems.map((ci) => {
+                    const imgSrc =
+                      ci.image ||
+                      (Array.isArray(ci.images) && ci.images[0]) ||
+                      'https://res.cloudinary.com/cehmvz0u/image/upload/f_auto,q_auto/apexguard/product/6af9e6d09e7685f5efad4a40'
+                    return (
+                      <div
+                        key={ci.productId}
+                        className="bg-white rounded-xl p-3 border border-gray-200/80 space-y-2 shadow-2xs"
+                      >
+                        <div className="flex items-start gap-2.5">
+                          <div className="w-12 h-12 rounded-lg bg-gray-50 border border-gray-200/70 p-1 shrink-0 flex items-center justify-center">
+                            <Image
+                              src={imgSrc}
+                              alt={ci.name}
+                              width={44}
+                              height={44}
+                              className="w-full h-full object-contain"
+                              unoptimized
+                            />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-bold text-gray-900 leading-snug m-0">
+                              {ci.name}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                              {ci.category?.name && (
+                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-[#4361EE]">
+                                  {ci.category.name}
+                                </span>
+                              )}
+                              {ci.sku && (
+                                <span className="text-[10px] font-mono text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded">
+                                  {ci.sku}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
 
-                  <div className="text-base font-extrabold text-[#4361EE] mt-1">
-                    ₹{selectedProtector?.totalPrice || selectedProtector?.price || 449}
-                  </div>
-                </div>
-              </div>
+                        {ci.description && (
+                          <p className="text-[11px] text-gray-500 leading-relaxed m-0">
+                            {ci.description}
+                          </p>
+                        )}
 
-              {/* Mini Features List with Checkmarks in Summary */}
-              {selectedProtector && (
-                <div className="mt-3.5 pt-3 border-t border-gray-200/70 space-y-1.5">
-                  {(
-                    selectedProtector.features || extractProductFeatures(selectedProtector)
-                  ).slice(0, 3).map((f, i) => (
-                    <div key={i} className="flex items-center gap-2 text-xs font-medium text-gray-700">
-                      <svg width="12" height="12" viewBox="0 0 16 16" fill="none" className="text-emerald-500 shrink-0">
-                        <path
-                          d="M3.5 8.5L6.5 11.5L12.5 5.5"
-                          stroke="currentColor"
-                          strokeWidth="2.5"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                      <span className="truncate">{f}</span>
-                    </div>
-                  ))}
+                        {ci.phoneModel?.name && (
+                          <p className="text-[11px] font-medium text-gray-600 m-0">
+                            📱 {ci.phoneModel.brandId?.name ? `${ci.phoneModel.brandId.name} ` : ''}
+                            {ci.phoneModel.name}
+                          </p>
+                        )}
+
+                        <div className="pt-1.5 border-t border-gray-100 flex items-center justify-between text-xs gap-2">
+                          <div className="inline-flex items-center border border-gray-200 rounded-lg bg-gray-50 overflow-hidden">
+                            <button
+                              type="button"
+                              disabled={updatingCartId === ci.productId}
+                              onClick={() => handleCartQtyChange(ci.productId, ci.quantity - 1)}
+                              className="w-6 h-6 flex items-center justify-center font-bold text-gray-700 hover:bg-gray-200/70 bg-transparent border-none cursor-pointer disabled:opacity-40"
+                              aria-label="Decrease cart quantity"
+                            >
+                              −
+                            </button>
+                            <input
+                              type="number"
+                              min={1}
+                              disabled={updatingCartId === ci.productId}
+                              value={cartQtyDrafts[ci.productId] ?? ci.quantity}
+                              onChange={(e) =>
+                                setCartQtyDrafts((prev) => ({ ...prev, [ci.productId]: e.target.value }))
+                              }
+                              onBlur={(e) => {
+                                const val = parseInt(e.target.value, 10)
+                                if (!isNaN(val) && val !== ci.quantity) {
+                                  handleCartQtyChange(ci.productId, val)
+                                } else {
+                                  setCartQtyDrafts((prev) => {
+                                    const copy = { ...prev }
+                                    delete copy[ci.productId]
+                                    return copy
+                                  })
+                                }
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.currentTarget.blur()
+                                }
+                              }}
+                              aria-label="Cart item quantity"
+                              className="w-10 h-6 text-center text-xs font-bold text-gray-900 bg-transparent border-x border-gray-200 outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                            />
+                            <button
+                              type="button"
+                              disabled={updatingCartId === ci.productId}
+                              onClick={() => handleCartQtyChange(ci.productId, ci.quantity + 1)}
+                              className="w-6 h-6 flex items-center justify-center font-bold text-gray-700 hover:bg-gray-200/70 bg-transparent border-none cursor-pointer disabled:opacity-40"
+                              aria-label="Increase cart quantity"
+                            >
+                              +
+                            </button>
+                          </div>
+                          <span className="font-extrabold text-[#4361EE]">
+                            ₹{ci.lineTotal.toLocaleString('en-IN')}
+                          </span>
+                        </div>
+                      </div>
+                    )
+                  })}
                 </div>
               )}
             </div>
 
-            {/* Stock Notification in Summary if less than 10 */}
-            {selectedProtector?.stock && (
-              <div
-                className={`rounded-2xl p-4 border ${
-                  selectedProtector.stock.quantity < 10 && selectedProtector.stock.quantity > 0
-                    ? 'bg-amber-50/80 border-amber-200 text-amber-900'
-                    : 'bg-emerald-50/80 border-emerald-200 text-emerald-900'
-                }`}
-              >
-                <div className="text-[11px] font-bold uppercase tracking-wider">
-                  Stock Availability
-                </div>
-                <div className="text-sm font-bold mt-1 flex items-center gap-2">
-                  <span
-                    className={`w-2 h-2 rounded-full ${
-                      selectedProtector.stock.quantity < 10 && selectedProtector.stock.quantity > 0
-                        ? 'bg-amber-500 animate-pulse'
-                        : 'bg-emerald-500'
-                    }`}
-                  />
-                  {selectedProtector.stock.quantity < 10 && selectedProtector.stock.quantity > 0
-                    ? `Only ${selectedProtector.stock.quantity} items left in stock!`
-                    : `In Stock (${selectedProtector.stock.quantity} units available)`}
+            {itemCount > 0 && (
+              <div className="pt-2 border-t border-gray-100 shrink-0">
+                <div className="flex justify-between text-sm font-extrabold text-gray-900">
+                  <span>Subtotal</span>
+                  <span className="text-[#4361EE]">₹{cartSubtotal.toLocaleString('en-IN')}</span>
                 </div>
               </div>
             )}
@@ -757,50 +1044,30 @@ export default function Step2Protector({
         </div>
       </div>
 
-      {/* ── Floating Sticky Bottom Bar for Instant Continue Access ── */}
-      {selectedProtector && (
+      {/* ── Floating Sticky Bottom Cart Bar ── */}
+      {itemCount > 0 && (
         <div className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-gray-200/90 shadow-[0_-4px_24px_rgba(0,0,0,0.09)] py-3 px-4 sm:px-6">
           <div className="max-w-[1050px] mx-auto flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3 min-w-0">
-              {selectedProtector.image ? (
-                <div className="w-12 h-12 rounded-xl bg-gray-50 border border-gray-200 overflow-hidden shrink-0 flex items-center justify-center p-1 shadow-xs">
-                  <Image
-                    src={selectedProtector.image}
-                    alt={selectedProtector.name || ''}
-                    width={48}
-                    height={48}
-                    className="w-full h-full object-contain"
-                    unoptimized
-                  />
-                </div>
-              ) : (
-                <div className="w-12 h-12 rounded-xl bg-blue-50 text-[#4361EE] flex items-center justify-center shrink-0 text-base font-bold">
-                  🛡️
-                </div>
-              )}
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5 mb-0.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                  <span className="text-[11px] font-extrabold text-emerald-700 uppercase tracking-wider">
-                    Selected
-                  </span>
-                </div>
-                <div className="text-sm sm:text-base font-extrabold text-gray-900 truncate">
-                  {selectedProtector.name}
-                  <span className="ml-2 text-[#4361EE]">
-                    ₹{selectedProtector.totalPrice || selectedProtector.price || 449}
-                  </span>
-                </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 mb-0.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                <span className="text-[11px] font-extrabold text-emerald-700 uppercase tracking-wider">
+                  Cart Ready
+                </span>
+              </div>
+              <div className="text-sm sm:text-base font-extrabold text-gray-900 truncate">
+                {itemCount} item{itemCount > 1 ? 's' : ''} in cart
+                <span className="ml-2 text-[#4361EE]">
+                  ₹{cartSubtotal}
+                </span>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={handleContinue}
-              disabled={!selectedProtector}
-              className="inline-flex items-center gap-2 px-6 sm:px-8 py-3 bg-[#4361EE] hover:bg-[#3451de] text-white rounded-xl font-bold text-sm sm:text-base shadow-[0_2px_12px_rgba(67,97,238,0.35)] hover:-translate-y-0.5 transition-all cursor-pointer border-none shrink-0"
+            <Link
+              href={checkoutHref}
+              className="inline-flex items-center gap-2 px-6 sm:px-8 py-3 bg-[#4361EE] hover:bg-[#3451de] text-white rounded-xl font-bold text-sm sm:text-base shadow-[0_2px_12px_rgba(67,97,238,0.35)] hover:-translate-y-0.5 transition-all no-underline shrink-0"
             >
-              <span>Continue</span>
+              <span>Go to Cart &amp; Checkout</span>
               <svg width="18" height="18" viewBox="0 0 16 16" fill="none">
                 <path
                   d="M3 8H13M13 8L9 4M13 8L9 12"
@@ -810,7 +1077,7 @@ export default function Step2Protector({
                   strokeLinejoin="round"
                 />
               </svg>
-            </button>
+            </Link>
           </div>
         </div>
       )}

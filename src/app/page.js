@@ -4,10 +4,12 @@ import DeviceCompatibility from "./_components/DeviceCompatibility";
 import ProductCategories from "./_components/ProductCategories";
 import HeroSection from "./_components/HeroSection";
 import ScrollVideoOverlay from "./_components/ScrollVideoOverlay";
+import OfferModal from "./_components/OfferModal";
 
 export default function Home() {
   return (
     <main>
+      <OfferModal />
       <ScrollVideoOverlay>
         <HeroSection />
         <ProductCategories />
