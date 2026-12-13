@@ -150,6 +150,11 @@ export default function Step2Protector({
       setUpdatingCartId(productId)
       if (nextQty <= 0) {
         await removeItem(productId)
+        setAddedFeedback((prev) => {
+          const copy = { ...prev }
+          delete copy[productId]
+          return copy
+        })
       } else {
         await updateQuantity(productId, nextQty)
       }
@@ -167,7 +172,7 @@ export default function Step2Protector({
     }
   }
 
-  const getProductQty = (productId) => quantities[productId] || 1
+  const getProductQty = (productId) => quantities[productId] ?? 0
   const setProductQty = (productId, rawValue, maxStock) => {
     if (rawValue === '') {
       setQuantities((prev) => ({ ...prev, [productId]: '' }))
@@ -175,7 +180,7 @@ export default function Step2Protector({
     }
     const parsed = parseInt(rawValue, 10)
     if (isNaN(parsed)) return
-    const minClamped = Math.max(1, parsed)
+    const minClamped = Math.max(0, parsed)
     if (typeof maxStock === 'number' && maxStock > 0 && minClamped > maxStock) {
       showToast(`Only ${maxStock} unit(s) available in stock`, 'error')
     }
@@ -183,8 +188,8 @@ export default function Step2Protector({
     setQuantities((prev) => ({ ...prev, [productId]: capped }))
   }
   const adjustProductQty = (productId, delta, maxStock) => {
-    const current = parseInt(quantities[productId], 10) || 1
-    const nextVal = Math.max(1, current + delta)
+    const current = parseInt(quantities[productId], 10) || 0
+    const nextVal = Math.max(0, current + delta)
     if (typeof maxStock === 'number' && maxStock > 0 && nextVal > maxStock) {
       showToast(`Only ${maxStock} unit(s) available in stock`, 'error')
     }
@@ -446,7 +451,10 @@ export default function Step2Protector({
     e.stopPropagation()
     const productId = item._id || item.id
     if (!productId) return
-    const qty = parseInt(getProductQty(productId), 10) || 1
+    const isAlreadyInCart = addedFeedback[productId] || cartItems.some((ci) => ci.productId === productId)
+    if (isAlreadyInCart || addingId === productId) return
+    const qty = parseInt(getProductQty(productId), 10) || 0
+    if (qty <= 0) return
     if (typeof item.availableQuantity === 'number' && item.availableQuantity >= 0 && qty > item.availableQuantity) {
       const msg =
         item.availableQuantity === 0
@@ -461,9 +469,6 @@ export default function Step2Protector({
       setAddingId(productId)
       const res = await addToCart(productId, qty)
       setAddedFeedback((prev) => ({ ...prev, [productId]: true }))
-      setTimeout(() => {
-        setAddedFeedback((prev) => ({ ...prev, [productId]: false }))
-      }, 2500)
 
       const isBusinessOrder =
         typeof window !== 'undefined' &&
@@ -476,6 +481,7 @@ export default function Step2Protector({
         )
       }
     } catch (err) {
+      if (err?.requiresAuth) return
       const msg = err.message || 'Could not add item to cart'
       setCartError(msg)
       showToast(msg, 'error')
@@ -700,8 +706,13 @@ export default function Step2Protector({
                         </span>
                       </div>
 
-                      {/* Star Rating Below Image (display-only) */}
-                      <div className="flex flex-col items-center gap-1 text-center mt-1 select-none">
+                      {/* Star Rating & Reviews Link Below Image */}
+                      <Link
+                        href={`/products/${item._id}/reviews`}
+                        onClick={(e) => e.stopPropagation()}
+                        className="group flex flex-col items-center gap-1 text-center mt-1 no-underline rounded-lg px-2 py-1 hover:bg-blue-50/70 transition-colors"
+                        title="View and write product reviews"
+                      >
                         <div className="inline-flex items-center gap-1" aria-label={`Rated ${Number(item.rating?.average ?? 4.8).toFixed(1)} out of 5`}>
                           {[1, 2, 3, 4, 5].map((star) => {
                             const avg = Number(item.rating?.average ?? 4.8)
@@ -719,13 +730,13 @@ export default function Step2Protector({
                             )
                           })}
                         </div>
-                        <div className="text-sm font-bold text-gray-800">
+                        <div className="text-sm font-bold text-gray-800 group-hover:text-[#4361EE] transition-colors">
                           {Number(item.rating?.average ?? 4.8).toFixed(1)}{' '}
-                          <span className="text-xs text-gray-400 font-medium">
-                            ({item.rating?.count ?? 0})
+                          <span className="text-xs text-gray-400 group-hover:text-[#4361EE] font-medium">
+                            ({item.rating?.count ?? 0}) · Reviews
                           </span>
                         </div>
-                      </div>
+                      </Link>
                     </div>
 
                     {/* Product Heading & Description */}
@@ -800,72 +811,88 @@ export default function Step2Protector({
                     </div>
 
                     <div className="flex items-center gap-2.5 flex-wrap">
-                      {item.inStock && (
-                        <div
-                          className="inline-flex items-center border border-gray-200 rounded-xl bg-gray-50 overflow-hidden"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              adjustProductQty(item._id || item.id, -1, item.availableQuantity)
-                            }}
-                            disabled={getProductQty(item._id || item.id) <= 1}
-                            className="w-8 h-9 flex items-center justify-center text-sm font-bold text-gray-700 hover:bg-gray-200/70 bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                            aria-label="Decrease quantity"
-                          >
-                            −
-                          </button>
-                          <input
-                            type="number"
-                            min={1}
-                            max={item.availableQuantity > 0 ? item.availableQuantity : undefined}
-                            value={quantities[item._id || item.id] ?? 1}
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={(e) =>
-                              setProductQty(item._id || item.id, e.target.value, item.availableQuantity)
-                            }
-                            onBlur={(e) => {
-                              if (!e.target.value || parseInt(e.target.value, 10) < 1) {
-                                setProductQty(item._id || item.id, '1', item.availableQuantity)
-                              }
-                            }}
-                            aria-label="Stock quantity"
-                            className="w-12 h-9 text-center text-sm font-extrabold text-gray-900 bg-transparent border-x border-gray-200 outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                          />
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              adjustProductQty(item._id || item.id, 1, item.availableQuantity)
-                            }}
-                            disabled={
-                              typeof item.availableQuantity === 'number' &&
-                              item.availableQuantity > 0 &&
-                              getProductQty(item._id || item.id) >= item.availableQuantity
-                            }
-                            className="w-8 h-9 flex items-center justify-center text-sm font-bold text-gray-700 hover:bg-gray-200/70 bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                            aria-label="Increase quantity"
-                          >
-                            +
-                          </button>
-                        </div>
-                      )}
-                      <button
-                        type="button"
-                        disabled={!item.inStock || addingId === (item._id || item.id)}
-                        onClick={(e) => handleAddToCart(e, item)}
-                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm transition-all border-none bg-[#4361EE] text-white hover:bg-[#3451de] shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        {addingId === (item._id || item.id) ? (
-                          <span>Adding...</span>
-                        ) : addedFeedback[item._id || item.id] ? (
-                          <span>✓ Added to Cart</span>
-                        ) : (
-                          <span>+ Add to Cart</span>
-                        )}
-                      </button>
+                      {(() => {
+                        const productId = item._id || item.id
+                        const currentQty = parseInt(getProductQty(productId), 10) || 0
+                        const isAdded = Boolean(
+                          addedFeedback[productId] || cartItems.some((ci) => ci.productId === productId)
+                        )
+                        const isAdding = addingId === productId
+                        return (
+                          <>
+                            {item.inStock && (
+                              <div
+                                className="inline-flex items-center border border-gray-200 rounded-xl bg-gray-50 overflow-hidden"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    adjustProductQty(productId, -1, item.availableQuantity)
+                                  }}
+                                  disabled={currentQty <= 0}
+                                  className="w-8 h-9 flex items-center justify-center text-sm font-bold text-gray-700 hover:bg-gray-200/70 bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                  aria-label="Decrease quantity"
+                                >
+                                  −
+                                </button>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={item.availableQuantity > 0 ? item.availableQuantity : undefined}
+                                  value={quantities[productId] ?? 0}
+                                  onClick={(e) => e.stopPropagation()}
+                                  onChange={(e) =>
+                                    setProductQty(productId, e.target.value, item.availableQuantity)
+                                  }
+                                  onBlur={(e) => {
+                                    if (!e.target.value || parseInt(e.target.value, 10) < 0) {
+                                      setProductQty(productId, '0', item.availableQuantity)
+                                    }
+                                  }}
+                                  aria-label="Stock quantity"
+                                  className="w-12 h-9 text-center text-sm font-extrabold text-gray-900 bg-transparent border-x border-gray-200 outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    adjustProductQty(productId, 1, item.availableQuantity)
+                                  }}
+                                  disabled={
+                                    typeof item.availableQuantity === 'number' &&
+                                    item.availableQuantity > 0 &&
+                                    currentQty >= item.availableQuantity
+                                  }
+                                  className="w-8 h-9 flex items-center justify-center text-sm font-bold text-gray-700 hover:bg-gray-200/70 bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                  aria-label="Increase quantity"
+                                >
+                                  +
+                                </button>
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              disabled={!item.inStock || isAdding || isAdded || currentQty <= 0}
+                              onClick={isAdded ? undefined : (e) => handleAddToCart(e, item)}
+                              className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm transition-all border-none text-white shadow-sm ${
+                                isAdded
+                                  ? 'bg-emerald-600 cursor-default'
+                                  : 'bg-[#4361EE] hover:bg-[#3451de] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
+                              }`}
+                            >
+                              {isAdding ? (
+                                <span>Adding...</span>
+                              ) : isAdded ? (
+                                <span>✓ Added to Cart</span>
+                              ) : (
+                                <span>+ Add to Cart</span>
+                              )}
+                            </button>
+                          </>
+                        )
+                      })()}
                     </div>
                   </div>
                 </div>

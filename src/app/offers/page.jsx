@@ -1,9 +1,10 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { motion, AnimatePresence } from 'motion/react'
 import { useCart } from '../_context/CartContext'
 import { useAuth } from '../_context/AuthContext'
 
@@ -36,6 +37,11 @@ export default function OffersPage() {
   const [alreadyRedeemed, setAlreadyRedeemed] = useState(false)
   const [loading, setLoading] = useState(true)
   const [activeIndex, setActiveIndex] = useState(0)
+  const [slideDirection, setSlideDirection] = useState(1) // 1 = next (slide from right), -1 = prev (slide from left)
+  const touchStartXRef = useRef(null)
+  const pointerStartXRef = useRef(null)
+  const didDragRef = useRef(false)
+  const wheelLockRef = useRef(0)
   const [claiming, setClaiming] = useState(false)
   const [toast, setToast] = useState(null)
 
@@ -90,15 +96,33 @@ export default function OffersPage() {
     }
   }, [showToast])
 
-  const handlePrev = () => {
+  const handlePrev = useCallback(() => {
     if (stickers.length <= 1) return
+    setSlideDirection(-1)
     setActiveIndex((prev) => (prev - 1 + stickers.length) % stickers.length)
+  }, [stickers.length])
+
+  const handleNext = useCallback(() => {
+    if (stickers.length <= 1) return
+    setSlideDirection(1)
+    setActiveIndex((prev) => (prev + 1) % stickers.length)
+  }, [stickers.length])
+
+  const handleSelectIndex = (targetIdx) => {
+    if (targetIdx === activeIndex || stickers.length <= 1) return
+    setSlideDirection(targetIdx > activeIndex ? 1 : -1)
+    setActiveIndex(targetIdx)
   }
 
-  const handleNext = () => {
-    if (stickers.length <= 1) return
-    setActiveIndex((prev) => (prev + 1) % stickers.length)
-  }
+  useEffect(() => {
+    if (!isOfferOn || stickers.length <= 1) return
+    const handleKeyDown = (e) => {
+      if (e.key === 'ArrowLeft') handlePrev()
+      if (e.key === 'ArrowRight') handleNext()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [isOfferOn, stickers.length, handlePrev, handleNext])
 
   const activeSticker = stickers[activeIndex] || null
   const isAlreadySelectedInCart = Boolean(
@@ -109,11 +133,7 @@ export default function OffersPage() {
 
   const handleAddStickerToCart = async () => {
     if (!activeSticker) return
-    if (!user) {
-      router.push('/login?redirect=/offers')
-      return
-    }
-    if (!hasQualifyingCartItem) {
+    if (user && !hasQualifyingCartItem) {
       showToast('Please add a Tempered Glass or Flip Cover to your Individual cart first.', 'error')
       return
     }
@@ -127,6 +147,7 @@ export default function OffersPage() {
         'success'
       )
     } catch (err) {
+      if (err?.requiresAuth) return
       if (err?.offerCancelled) {
         setIsOfferOn(false)
         setStickers([])
@@ -238,12 +259,59 @@ export default function OffersPage() {
           </div>
         ) : (
           <div className="space-y-8">
-            {/* Carousel Row */}
-            <div className="flex items-center justify-center gap-3 sm:gap-6">
+            {/* Carousel Row with Touch Swipe, Pointer Drag, Trackpad Wheel & Smooth Slide Animation */}
+            <div
+              className="flex items-center justify-center gap-3 sm:gap-6 select-none touch-pan-y"
+              onTouchStart={(e) => {
+                touchStartXRef.current = e.touches?.[0]?.clientX ?? null
+              }}
+              onTouchEnd={(e) => {
+                const startX = touchStartXRef.current
+                const endX = e.changedTouches?.[0]?.clientX ?? null
+                touchStartXRef.current = null
+                if (startX === null || endX === null) return
+                const deltaX = endX - startX
+                if (deltaX > 30) handlePrev()
+                else if (deltaX < -30) handleNext()
+              }}
+              onPointerDown={(e) => {
+                if (e.pointerType === 'touch') return
+                pointerStartXRef.current = e.clientX
+              }}
+              onPointerUp={(e) => {
+                if (e.pointerType === 'touch') return
+                const startX = pointerStartXRef.current
+                pointerStartXRef.current = null
+                if (startX === null) return
+                const deltaX = e.clientX - startX
+                if (deltaX > 35) {
+                  didDragRef.current = true
+                  handlePrev()
+                  setTimeout(() => {
+                    didDragRef.current = false
+                  }, 100)
+                } else if (deltaX < -35) {
+                  didDragRef.current = true
+                  handleNext()
+                  setTimeout(() => {
+                    didDragRef.current = false
+                  }, 100)
+                }
+              }}
+              onWheel={(e) => {
+                if (stickers.length <= 1) return
+                if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) || Math.abs(e.deltaX) < 25) return
+                const now = Date.now()
+                if (now - wheelLockRef.current < 350) return
+                wheelLockRef.current = now
+                if (e.deltaX > 0) handleNext()
+                else handlePrev()
+              }}
+            >
               {slots.map((slot) => {
                 const { sticker, idx, isCenter, pos } = slot
                 return (
-                  <div key={`${sticker._id || idx}-${pos || 'single'}`} className="flex items-center gap-3 sm:gap-5">
+                  <div key={pos || 'single'} className="flex items-center gap-3 sm:gap-5">
                     {isCenter && stickers.length > 1 && (
                       <button
                         type="button"
@@ -255,39 +323,93 @@ export default function OffersPage() {
                       </button>
                     )}
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (isCenter && sticker._id) {
-                          router.push(`/offers/${sticker._id}`)
-                        } else {
-                          setActiveIndex(idx)
-                        }
-                      }}
-                      title={isCenter ? 'Click to view sticker details' : 'Select sticker'}
-                      className={`relative rounded-2xl overflow-hidden bg-white border transition-all duration-300 cursor-pointer p-0 shrink-0 ${
-                        isCenter
-                          ? 'w-60 h-80 sm:w-72 sm:h-96 border-[#4361EE]/40 shadow-2xl scale-100 z-10'
-                          : 'hidden sm:block w-44 h-60 border-gray-200 shadow-md opacity-85 hover:opacity-100'
-                      }`}
-                    >
-                      {sticker.image ? (
-                        <Image
-                          src={sticker.image}
-                          alt={sticker.name || 'Phone Sticker'}
-                          fill
-                          unoptimized
-                          className="object-cover"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-purple-50 to-blue-50 text-gray-500 p-4">
-                          <span className="text-4xl mb-2">✨</span>
-                          <span className="text-xs font-bold text-gray-700 text-center">
-                            {sticker.name}
-                          </span>
-                        </div>
-                      )}
-                    </button>
+                    {isCenter ? (
+                      <div className="relative w-60 h-80 sm:w-72 sm:h-96 overflow-hidden rounded-2xl border border-[#4361EE]/40 shadow-2xl bg-white shrink-0">
+                        <AnimatePresence mode="popLayout" initial={false} custom={slideDirection}>
+                          <motion.button
+                            key={sticker._id || idx}
+                            type="button"
+                            custom={slideDirection}
+                            initial={{ x: slideDirection * 180, opacity: 0 }}
+                            animate={{ x: 0, opacity: 1 }}
+                            exit={{ x: slideDirection * -180, opacity: 0 }}
+                            transition={{ duration: 0.28, ease: 'easeOut' }}
+                            drag={stickers.length > 1 ? 'x' : false}
+                            dragConstraints={{ left: 0, right: 0 }}
+                            dragElastic={0.3}
+                            onDragStart={() => {
+                              didDragRef.current = false
+                            }}
+                            onDrag={(_, info) => {
+                              if (Math.abs(info.offset.x) > 8) {
+                                didDragRef.current = true
+                              }
+                            }}
+                            onDragEnd={(_, info) => {
+                              if (info.offset.x > 30 || info.velocity.x > 300) {
+                                didDragRef.current = true
+                                handlePrev()
+                              } else if (info.offset.x < -30 || info.velocity.x < -300) {
+                                didDragRef.current = true
+                                handleNext()
+                              }
+                              setTimeout(() => {
+                                didDragRef.current = false
+                              }, 100)
+                            }}
+                            onClick={() => {
+                              if (didDragRef.current) return
+                              if (sticker._id) {
+                                router.push(`/offers/${sticker._id}`)
+                              }
+                            }}
+                            title="Click to view sticker details or swipe to slide"
+                            className="absolute inset-0 w-full h-full bg-white border-none cursor-pointer p-0"
+                          >
+                            {sticker.image ? (
+                              <Image
+                                src={sticker.image}
+                                alt={sticker.name || 'Phone Sticker'}
+                                fill
+                                unoptimized
+                                className="object-cover pointer-events-none"
+                              />
+                            ) : (
+                              <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-purple-50 to-blue-50 text-gray-500 p-4">
+                                <span className="text-4xl mb-2">✨</span>
+                                <span className="text-xs font-bold text-gray-700 text-center">
+                                  {sticker.name}
+                                </span>
+                              </div>
+                            )}
+                          </motion.button>
+                        </AnimatePresence>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleSelectIndex(idx)}
+                        title="Select sticker"
+                        className="relative hidden sm:block w-44 h-60 rounded-2xl overflow-hidden bg-white border border-gray-200 shadow-md opacity-85 hover:opacity-100 transition-all duration-300 cursor-pointer p-0 shrink-0"
+                      >
+                        {sticker.image ? (
+                          <Image
+                            src={sticker.image}
+                            alt={sticker.name || 'Phone Sticker'}
+                            fill
+                            unoptimized
+                            className="object-cover"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-purple-50 to-blue-50 text-gray-500 p-4">
+                            <span className="text-4xl mb-2">✨</span>
+                            <span className="text-xs font-bold text-gray-700 text-center">
+                              {sticker.name}
+                            </span>
+                          </div>
+                        )}
+                      </button>
+                    )}
 
                     {isCenter && stickers.length > 1 && (
                       <button
@@ -303,6 +425,25 @@ export default function OffersPage() {
                 )
               })}
             </div>
+
+            {/* Slide Indicator Dots */}
+            {stickers.length > 1 && (
+              <div className="flex items-center justify-center gap-2">
+                {stickers.map((st, idx) => (
+                  <button
+                    key={st._id || idx}
+                    type="button"
+                    onClick={() => handleSelectIndex(idx)}
+                    aria-label={`Slide to sticker ${idx + 1}`}
+                    className={`h-2 rounded-full border-none cursor-pointer transition-all ${
+                      idx === activeIndex
+                        ? 'w-6 bg-[#4361EE]'
+                        : 'w-2 bg-gray-300 hover:bg-gray-400'
+                    }`}
+                  />
+                ))}
+              </div>
+            )}
 
             {/* Active Sticker Info & Single Add to Cart Button (No Qty) */}
             {activeSticker && (

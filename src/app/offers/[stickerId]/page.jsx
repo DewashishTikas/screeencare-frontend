@@ -101,11 +101,7 @@ function OfferStickerDetailContent() {
 
   const handleAddToCart = async () => {
     if (!sticker) return
-    if (!user) {
-      router.push(`/login?redirect=/offers/${sticker._id}`)
-      return
-    }
-    if (!hasQualifyingCartItem) {
+    if (user && !hasQualifyingCartItem) {
       showToast('Please add a Tempered Glass or Flip Cover to your Individual cart first.', 'error')
       return
     }
@@ -119,6 +115,7 @@ function OfferStickerDetailContent() {
         'success'
       )
     } catch (err) {
+      if (err?.requiresAuth) return
       if (err?.offerCancelled) {
         setIsOfferOn(false)
         showToast(

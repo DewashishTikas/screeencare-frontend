@@ -3,6 +3,7 @@ import Script from "next/script";
 import { Suspense } from "react";
 import "./globals.css";
 import ConditionalNavbar from "./_components/ConditionalNavbar";
+import PwaInstallPrompt from "./_components/PwaInstallPrompt";
 import { AuthProvider } from "./_context/AuthContext";
 import { CartProvider } from "./_context/CartContext";
 
@@ -22,6 +23,16 @@ const openSans = Open_Sans({
 export const metadata = {
   title: "Apexguard - Doorstep Screen Protector Installation",
   description: "Choose a compatible protector, pick a convenient time, and get professional installation at your doorstep within 1 hour.",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "Apexguard",
+  },
+};
+
+export const viewport = {
+  themeColor: "#4361EE",
 };
 
 export default function RootLayout({ children }) {
@@ -40,6 +51,7 @@ export default function RootLayout({ children }) {
               <ConditionalNavbar />
             </Suspense>
             {children}
+            <PwaInstallPrompt />
           </CartProvider>
         </AuthProvider>
         <Script

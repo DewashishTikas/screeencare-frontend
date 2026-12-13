@@ -1,6 +1,7 @@
 'use client'
 
 import { createContext, useContext, useState, useEffect, useCallback } from 'react'
+import { useRouter } from 'next/navigation'
 import { useAuth } from './AuthContext'
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKENDURL || 'http://localhost:4000'
@@ -28,7 +29,9 @@ function getStoredCustomerType() {
 }
 
 export function CartProvider({ children }) {
+  const router = useRouter()
   const { user } = useAuth()
+  const [authPromptOpen, setAuthPromptOpen] = useState(false)
   const [customerType, setCustomerTypeState] = useState(getStoredCustomerType)
   const [cart, setCart] = useState({
     items: [],
@@ -84,6 +87,12 @@ export function CartProvider({ children }) {
 
   const addToCart = useCallback(
     async (productId, quantity = 1, overrideType) => {
+      if (!user) {
+        setAuthPromptOpen(true)
+        const err = new Error('Please sign up to add items to your cart.')
+        err.requiresAuth = true
+        throw err
+      }
       const activeType = overrideType || getStoredCustomerType() || customerType
       const res = await fetch(`${BACKEND_URL}/cart/add`, {
         method: 'POST',
@@ -92,17 +101,29 @@ export function CartProvider({ children }) {
         body: JSON.stringify({ productId, quantity, customerType: activeType }),
       })
       const json = await res.json().catch(() => ({}))
+      if (res.status === 401) {
+        setAuthPromptOpen(true)
+        const err = new Error('Please sign up to add items to your cart.')
+        err.requiresAuth = true
+        throw err
+      }
       if (!res.ok) {
         throw new Error(json.error || 'Failed to add to cart')
       }
       await refreshCart(activeType)
       return json
     },
-    [refreshCart, customerType]
+    [user, refreshCart, customerType]
   )
 
   const claimFreeSticker = useCallback(
     async (stickerId, overrideType = 'consumer') => {
+      if (!user) {
+        setAuthPromptOpen(true)
+        const err = new Error('Please sign up to add items to your cart.')
+        err.requiresAuth = true
+        throw err
+      }
       const activeType = overrideType === 'business' ? 'business' : 'consumer'
       const res = await fetch(`${BACKEND_URL}/offers/claim`, {
         method: 'POST',
@@ -111,6 +132,12 @@ export function CartProvider({ children }) {
         body: JSON.stringify({ stickerId, customerType: activeType }),
       })
       const json = await res.json().catch(() => ({}))
+      if (res.status === 401) {
+        setAuthPromptOpen(true)
+        const err = new Error('Please sign up to add items to your cart.')
+        err.requiresAuth = true
+        throw err
+      }
       if (!res.ok) {
         const err = new Error(json.error || 'Failed to claim free sticker')
         err.offerCancelled = Boolean(json.offerCancelled || res.status === 409)
@@ -119,7 +146,7 @@ export function CartProvider({ children }) {
       await refreshCart(activeType)
       return json
     },
-    [refreshCart]
+    [user, refreshCart]
   )
 
   const updateQuantity = useCallback(
@@ -194,6 +221,51 @@ export function CartProvider({ children }) {
       }}
     >
       {children}
+      {authPromptOpen && (
+        <div
+          className="fixed inset-0 z-[110] flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 font-sans"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cart-signup-modal-title"
+          onClick={() => setAuthPromptOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-white border border-gray-200 shadow-2xl p-6 text-center space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-12 h-12 mx-auto rounded-full bg-blue-50 text-[#4361EE] flex items-center justify-center text-xl">
+              🛒
+            </div>
+            <div className="space-y-1.5">
+              <h3 id="cart-signup-modal-title" className="text-lg font-extrabold text-gray-900 m-0">
+                Sign Up Required
+              </h3>
+              <p className="text-xs sm:text-sm text-gray-600 m-0 leading-relaxed">
+                Please sign up to add items to your cart and continue with your order.
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setAuthPromptOpen(false)}
+                className="flex-1 py-2.5 px-4 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 text-xs sm:text-sm font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthPromptOpen(false)
+                  router.push('/signup')
+                }}
+                className="flex-1 py-2.5 px-4 rounded-xl bg-[#4361EE] hover:bg-[#3451de] text-white text-xs sm:text-sm font-bold border-none cursor-pointer"
+              >
+                Sign Up →
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </CartContext.Provider>
   )
 }

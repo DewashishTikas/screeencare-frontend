@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import { fetchActiveOfferStatus } from '../_lib/offerApi'
 
 export default function OfferModal() {
   const [offer, setOffer] = useState(null)
@@ -11,13 +12,7 @@ export default function OfferModal() {
     let active = true
     const checkOfferStatus = async () => {
       try {
-        const backendUrl = process.env.NEXT_PUBLIC_BACKENDURL || 'http://localhost:4000'
-        const res = await fetch(`${backendUrl}/offers/active`, {
-          credentials: 'include',
-          cache: 'no-store',
-        })
-        if (!res.ok) return
-        const json = await res.json().catch(() => ({}))
+        const json = await fetchActiveOfferStatus()
         if (!active) return
         if (json?.isOfferOn && json?.data) {
           setOffer(json.data)

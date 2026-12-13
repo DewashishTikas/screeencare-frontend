@@ -72,6 +72,7 @@ export default function DecorateMeKitPage() {
       setAddedMap((prev) => ({ ...prev, [kit._id]: true }))
       setTimeout(() => setAddedMap((prev) => ({ ...prev, [kit._id]: false })), 2200)
     } catch (err) {
+      if (err?.requiresAuth) return
       setToastMsg(err.message || 'Could not add kit to cart')
       setTimeout(() => setToastMsg(''), 3000)
     } finally {
@@ -180,7 +181,12 @@ export default function DecorateMeKitPage() {
                           unoptimized
                         />
                       </div>
-                      <div className="flex flex-col items-center text-center mt-0.5">
+                      <Link
+                        href={`/products/${kit._id}/reviews`}
+                        onClick={(e) => e.stopPropagation()}
+                        className="group flex flex-col items-center text-center mt-0.5 no-underline rounded-lg px-2 py-0.5 hover:bg-blue-50/70 transition-colors"
+                        title="View and write product reviews"
+                      >
                         <div className="inline-flex items-center gap-0.5 leading-none">
                           {[1, 2, 3, 4, 5].map((star) => {
                             const avg = Number(kit.rating?.average ?? 4.8)
@@ -194,11 +200,13 @@ export default function DecorateMeKitPage() {
                             )
                           })}
                         </div>
-                        <span className="text-xs font-bold text-gray-800 mt-0.5">
+                        <span className="text-xs font-bold text-gray-800 group-hover:text-[#4361EE] mt-0.5 transition-colors">
                           {Number(kit.rating?.average ?? 4.8).toFixed(1)}{' '}
-                          <span className="text-gray-400 font-medium">({kit.rating?.count ?? 0})</span>
+                          <span className="text-gray-400 group-hover:text-[#4361EE] font-medium">
+                            ({kit.rating?.count ?? 0}) · Reviews
+                          </span>
                         </span>
-                      </div>
+                      </Link>
                     </div>
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex items-center gap-2 flex-wrap">

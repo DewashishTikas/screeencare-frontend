@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import Image from 'next/image'
 import { useAuth } from '../_context/AuthContext'
+import { fetchActiveOfferStatus } from '../_lib/offerApi'
 
 const CAROUSEL_IMAGES = [
   { src: '/carousal1.webp', alt: 'Doorstep screen protector installation' },
@@ -34,14 +35,8 @@ export default function HeroSection() {
     let active = true
     const checkOffer = async () => {
       try {
-        const backendUrl = process.env.NEXT_PUBLIC_BACKENDURL || 'http://localhost:4000'
-        const res = await fetch(`${backendUrl}/offers/active`, {
-          credentials: 'include',
-          cache: 'no-store',
-        })
-        if (!res.ok) return
-        const json = await res.json().catch(() => ({}))
-        if (active && json?.isOfferOn) {
+        const json = await fetchActiveOfferStatus()
+        if (active && (json?.isOfferAlive || json?.isOfferOn)) {
           setIsOfferOn(true)
         }
       } catch {
