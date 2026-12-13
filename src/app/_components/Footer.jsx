@@ -31,11 +31,17 @@ export default function Footer() {
           <Link href="/faqs" className="text-[13px] text-gray-500 no-underline hover:text-gray-900 transition-colors">
             FAQs
           </Link>
-          <Link href="/cancellation" className="text-[13px] text-gray-500 no-underline hover:text-gray-900 transition-colors">
-            Cancellation policy
-          </Link>
           <Link href="/privacy" className="text-[13px] text-gray-500 no-underline hover:text-gray-900 transition-colors">
             Privacy
+          </Link>
+          <Link href="/terms" className="text-[13px] text-gray-500 no-underline hover:text-gray-900 transition-colors">
+            Terms &amp; Conditions
+          </Link>
+          <Link href="/refund-policy" className="text-[13px] text-gray-500 no-underline hover:text-gray-900 transition-colors">
+            Return &amp; Refund
+          </Link>
+          <Link href="/shipping-policy" className="text-[13px] text-gray-500 no-underline hover:text-gray-900 transition-colors">
+            Shipping &amp; Delivery
           </Link>
         </nav>
       </div>
