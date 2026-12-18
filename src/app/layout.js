@@ -51,7 +51,9 @@ export default function RootLayout({ children }) {
               <ConditionalNavbar />
             </Suspense>
             {children}
-            <PwaInstallPrompt />
+            <Suspense fallback={null}>
+              <PwaInstallPrompt />
+            </Suspense>
           </CartProvider>
         </AuthProvider>
         <Script

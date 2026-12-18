@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, Suspense } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
@@ -32,7 +32,7 @@ function getInitials(name) {
     .toUpperCase()
 }
 
-export default function ProductReviewsPage() {
+function ProductReviewsContent() {
   const params = useParams()
   const router = useRouter()
   const productId = params?.productId
@@ -466,5 +466,19 @@ export default function ProductReviewsPage() {
         )}
       </div>
     </div>
+  )
+}
+
+export default function ProductReviewsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#f8f9fb] flex items-center justify-center">
+          <div className="w-9 h-9 border-3 border-blue-200 border-t-[#4361EE] rounded-full animate-spin" />
+        </div>
+      }
+    >
+      <ProductReviewsContent />
+    </Suspense>
   )
 }
