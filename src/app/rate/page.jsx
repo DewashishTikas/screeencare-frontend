@@ -16,6 +16,8 @@ function RateOrderContent() {
   const [loading, setLoading] = useState(true)
   const [rating, setRating] = useState(0)
   const [hoverRating, setHoverRating] = useState(0)
+  const [technicianRating, setTechnicianRating] = useState(0)
+  const [hoverTechRating, setHoverTechRating] = useState(0)
   const [feedback, setFeedback] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
@@ -41,6 +43,7 @@ function RateOrderContent() {
       setOrderInfo(json.data)
       if (json.data?.existingRating) {
         setRating(json.data.existingRating.rating || 0)
+        setTechnicianRating(json.data.existingRating.technicianRating || 0)
         setFeedback(json.data.existingRating.feedback || '')
         setSubmitted(true)
       }
@@ -77,7 +80,13 @@ function RateOrderContent() {
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ rating, feedback }),
+          body: JSON.stringify({
+            rating,
+            feedback,
+            ...(orderInfo?.isCompleted && orderInfo?.technician && technicianRating > 0
+              ? { technicianRating }
+              : {}),
+          }),
         }
       )
       const json = await res.json().catch(() => ({}))
@@ -181,6 +190,15 @@ function RateOrderContent() {
                     </span>
                   ))}
                 </div>
+                {technicianRating > 0 && orderInfo?.technician?.name && (
+                  <div className="text-xs text-emerald-900 font-semibold">
+                    Technician ({orderInfo.technician.name}):{' '}
+                    <span className="text-amber-500">
+                      {'★'.repeat(technicianRating)}
+                      {'☆'.repeat(5 - technicianRating)}
+                    </span>
+                  </div>
+                )}
                 {feedback && (
                   <p className="text-xs text-emerald-800 italic m-0">&ldquo;{feedback}&rdquo;</p>
                 )}
@@ -222,6 +240,54 @@ function RateOrderContent() {
                     </button>
                   ))}
                 </div>
+
+                {orderInfo?.technician && (
+                  <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200/80 text-center space-y-2">
+                    <div className="flex items-center justify-center gap-2 flex-wrap">
+                      <p className="text-xs font-bold text-gray-800 m-0">
+                        Rate Technician: {orderInfo.technician.name}
+                      </p>
+                      {(orderInfo.technician.rating?.count || 0) === 0 ? (
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">
+                          No rating
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                          ★ {Number(orderInfo.technician.rating.average).toFixed(1)} ({orderInfo.technician.rating.count})
+                        </span>
+                      )}
+                    </div>
+                    {orderInfo.isCompleted ? (
+                      <div className="flex items-center justify-center gap-2.5">
+                        {[1, 2, 3, 4, 5].map((star) => (
+                          <button
+                            key={star}
+                            type="button"
+                            onMouseEnter={() => setHoverTechRating(star)}
+                            onMouseLeave={() => setHoverTechRating(0)}
+                            onClick={() => setTechnicianRating(star)}
+                            aria-label={`Rate technician ${star} stars`}
+                            className="bg-transparent border-none cursor-pointer p-0 text-3xl transition-transform hover:scale-110"
+                          >
+                            <span
+                              className={
+                                star <= (hoverTechRating || technicianRating)
+                                  ? 'text-amber-400'
+                                  : 'text-gray-300'
+                              }
+                            >
+                              ★
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-gray-500 m-0">
+                        Technician rating will be available after the order is completed.
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-xs font-bold text-gray-700 mb-1.5">

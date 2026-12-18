@@ -24,6 +24,8 @@ export default function ApplyTechnicianPage() {
   })
   const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
+  const [latestApp, setLatestApp] = useState(null)
+  const [checkingLatest, setCheckingLatest] = useState(true)
   const [errorMsg, setErrorMsg] = useState('')
 
   useEffect(() => {
@@ -34,6 +36,8 @@ export default function ApplyTechnicianPage() {
 
   useEffect(() => {
     if (!user) return
+    let active = true
+
     const t = setTimeout(() => {
       setForm((prev) => ({
         ...prev,
@@ -42,15 +46,30 @@ export default function ApplyTechnicianPage() {
         phone: prev.phone || user.phone || '',
       }))
     }, 0)
-    if (authLoading || !user) {
-    return (
-      <div className="min-h-screen bg-[#f8f9fb] flex items-center justify-center">
-        <div className="w-10 h-10 rounded-full border-4 border-[#4361EE] border-t-transparent animate-spin" />
-      </div>
-    )
-  }
 
-  return () => clearTimeout(t)
+    const fetchLatestApplication = async () => {
+      try {
+        setCheckingLatest(true)
+        const res = await fetch(`${BACKEND_URL}/technician-applications/my-latest`, {
+          credentials: 'include',
+          cache: 'no-store',
+        })
+        const json = await res.json().catch(() => ({}))
+        if (active && res.ok) {
+          setLatestApp(json.data || null)
+        }
+      } catch {
+        // Ignore network errors and allow form display
+      } finally {
+        if (active) setCheckingLatest(false)
+      }
+    }
+
+    fetchLatestApplication()
+    return () => {
+      active = false
+      clearTimeout(t)
+    }
   }, [user])
 
   const handleSubmit = async (e) => {
@@ -76,6 +95,9 @@ export default function ApplyTechnicianPage() {
       if (!res.ok) {
         throw new Error(json.error || 'Failed to submit application')
       }
+      if (json.data) {
+        setLatestApp(json.data)
+      }
       setSubmitted(true)
     } catch (err) {
       setErrorMsg(err.message || 'Could not submit your application')
@@ -84,7 +106,7 @@ export default function ApplyTechnicianPage() {
     }
   }
 
-  if (authLoading || !user) {
+  if (authLoading || !user || checkingLatest) {
     return (
       <div className="min-h-screen bg-[#f8f9fb] flex items-center justify-center">
         <div className="w-10 h-10 rounded-full border-4 border-[#4361EE] border-t-transparent animate-spin" />
@@ -109,17 +131,18 @@ export default function ApplyTechnicianPage() {
       </section>
 
       <main className="flex-1 max-w-[820px] w-full mx-auto px-6 py-10">
-        {submitted ? (
+        {submitted || latestApp?.status === 'pending' ? (
           <div className="bg-white rounded-3xl border border-emerald-200 p-8 sm:p-10 text-center shadow-xs space-y-4">
             <div className="w-16 h-16 mx-auto rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-3xl">
-              ✓
+              {submitted ? '✓' : '⏳'}
             </div>
             <h2 className="text-2xl font-extrabold text-gray-900 m-0">
-              Application Submitted!
+              {submitted ? 'Application Submitted!' : 'Application Under Review'}
             </h2>
             <p className="text-sm text-gray-600 max-w-md mx-auto">
-              Thank you for applying to Apexguard. Our admin team will review your details and send a{' '}
-              <span className="font-bold text-emerald-700">WhatsApp notification</span> to your mobile number once accepted or rejected.
+              {submitted
+                ? 'Thank you for applying to Apexguard. Our admin team will review your details and send a WhatsApp notification to your mobile number once accepted or rejected.'
+                : `Your technician application submitted on ${latestApp?.createdAt ? new Date(latestApp.createdAt).toLocaleDateString('en-IN') : 'recently'}${latestApp?.city ? ` (${latestApp.city})` : ''} is currently pending admin review.`}
             </p>
             <div className="pt-2">
               <Link
@@ -130,8 +153,38 @@ export default function ApplyTechnicianPage() {
               </Link>
             </div>
           </div>
+        ) : latestApp?.status === 'accepted' ? (
+          <div className="bg-white rounded-3xl border border-emerald-200 p-8 sm:p-10 text-center shadow-xs space-y-4">
+            <div className="w-16 h-16 mx-auto rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-3xl">
+              ✓
+            </div>
+            <h2 className="text-2xl font-extrabold text-gray-900 m-0">
+              Application Approved!
+            </h2>
+            <p className="text-sm text-gray-600 max-w-md mx-auto">
+              Congratulations! Your technician application has been accepted. You can now access the Technician Portal to view assigned jobs.
+            </p>
+            <div className="pt-2">
+              <Link
+                href="/technician"
+                className="inline-block px-6 py-3 rounded-xl bg-[#4361EE] hover:bg-[#3651d4] text-white text-sm font-bold no-underline"
+              >
+                Open Technician Portal →
+              </Link>
+            </div>
+          </div>
         ) : (
-          <div className="bg-white rounded-3xl border border-gray-200 p-6 sm:p-8 shadow-xs">
+          <>
+            {latestApp?.status === 'rejected' && (
+              <div className="mb-6 bg-red-50 border border-red-200 rounded-2xl p-4 text-xs sm:text-sm text-red-800 space-y-1">
+                <p className="font-bold m-0">Previous Application Not Approved</p>
+                <p className="m-0">
+                  Your previous technician application was rejected
+                  {latestApp.adminNote ? `: ${latestApp.adminNote}` : '.'} You may submit an updated application below.
+                </p>
+              </div>
+            )}
+            <div className="bg-white rounded-3xl border border-gray-200 p-6 sm:p-8 shadow-xs">
             <form onSubmit={handleSubmit} className="space-y-6">
               {errorMsg && (
                 <div className="rounded-xl bg-red-50 border border-red-200 p-3.5 text-xs sm:text-sm font-medium text-red-700">
@@ -260,6 +313,7 @@ export default function ApplyTechnicianPage() {
               </button>
             </form>
           </div>
+          </>
         )}
       </main>
 

@@ -525,10 +525,21 @@ function TrackInstallationContent({ bookingDetails = {} }) {
                             {st.time && <span className="text-[11px] font-semibold text-blue-600">{st.time}</span>}
 
                             {st.id === 2 && technician && (
-                              <div className="mt-2 bg-[#f4f7fe] border border-blue-100 rounded-xl p-3 flex items-center justify-between">
+                              <div className="mt-2 bg-[#f4f7fe] border border-blue-100 rounded-xl p-3 flex items-center justify-between gap-2">
                                 <div>
-                                  <div className="text-xs font-bold text-gray-900">{technician.name}</div>
-                                  <div className="text-[11px] text-gray-500">{technician.phone || 'Assigned Technician'}</div>
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="text-xs font-bold text-gray-900">{technician.name}</span>
+                                    {(technician.rating?.count || 0) === 0 ? (
+                                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">
+                                        No rating
+                                      </span>
+                                    ) : (
+                                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                                        ★ {Number(technician.rating.average).toFixed(1)} ({technician.rating.count})
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-[11px] text-gray-500 mt-0.5">{technician.phone || 'Assigned Technician'}</div>
                                 </div>
                                 {technician.phone && (
                                   <a

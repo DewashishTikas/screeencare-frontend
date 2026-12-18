@@ -69,6 +69,27 @@ export default function AdminOffersPage() {
   }, [loadOffers]);
 
   const handleOfferAction = async (offerId, action) => {
+    const prevOffers = offers;
+
+    // Optimistic update
+    setOffers((prev) =>
+      prev.map((o) => {
+        if (o._id === offerId) {
+          if (action === 'start') return { ...o, isActive: true, status: 'active' };
+          if (action === 'pause') return { ...o, isActive: false, status: 'paused' };
+          if (action === 'cancel') return { ...o, isActive: false, status: 'cancelled' };
+          if (action === 'reset') {
+            return { ...o, isActive: true, status: 'active', redeemedCount: 0, redeemedByUsers: [] };
+          }
+          return o;
+        }
+        if ((action === 'start' || action === 'reset') && o.isActive) {
+          return { ...o, isActive: false, status: 'paused' };
+        }
+        return o;
+      })
+    );
+
     try {
       setBusyId(offerId);
       setActionMsg('');
@@ -76,9 +97,12 @@ export default function AdminOffersPage() {
         method: 'PATCH',
         body: JSON.stringify({ action }),
       });
+      if (res?.data?._id) {
+        setOffers((prev) => prev.map((o) => (o._id === offerId ? res.data : o)));
+      }
       setActionMsg(res.message || `Offer ${action}ed`);
-      await loadOffers();
     } catch (err) {
+      setOffers(prevOffers);
       alert(err.message || `Failed to ${action} offer`);
     } finally {
       setBusyId(null);
@@ -136,12 +160,24 @@ export default function AdminOffersPage() {
         }));
 
         if (targetOfferIdForSticker) {
-          await adminFetch(`/admin/offers/${targetOfferIdForSticker}/stickers`, {
-            method: 'PATCH',
-            body: JSON.stringify({ stickerIds: [res.data._id] }),
-          });
-          setActionMsg(`Sticker "${res.data.name}" added to offer`);
-          await loadOffers();
+          const prevOffers = offers;
+          setOffers((prev) =>
+            prev.map((o) =>
+              o._id === targetOfferIdForSticker
+                ? { ...o, stickerIds: [...(o.stickerIds || []), res.data] }
+                : o
+            )
+          );
+          try {
+            await adminFetch(`/admin/offers/${targetOfferIdForSticker}/stickers`, {
+              method: 'PATCH',
+              body: JSON.stringify({ stickerIds: [res.data._id] }),
+            });
+            setActionMsg(`Sticker "${res.data.name}" added to offer`);
+          } catch (err) {
+            setOffers(prevOffers);
+            throw err;
+          }
         } else if (showStickerModal) {
           setActionMsg(`Phone sticker "${res.data.name}" created`);
         }
@@ -163,9 +199,37 @@ export default function AdminOffersPage() {
       alert('Please pick at least one Phone Sticker for this offer.');
       return;
     }
+    const prevOffers = offers;
+    const tempId = `temp-offer-${Date.now()}`;
+    const selectedStickers = phoneStickers.filter((s) =>
+      newOffer.selectedStickerIds.includes(s._id)
+    );
+    const optimisticOffer = {
+      _id: tempId,
+      title: newOffer.title,
+      subtitle: newOffer.subtitle,
+      description: newOffer.description,
+      maxRedemptions: Number(newOffer.maxRedemptions) || 10,
+      redeemedCount: 0,
+      redeemedByUsers: [],
+      isActive: Boolean(newOffer.startImmediately),
+      status: newOffer.startImmediately ? 'active' : 'paused',
+      stickerIds: selectedStickers,
+      createdAt: new Date().toISOString(),
+    };
+
+    // Optimistic update
+    setOffers((prev) => [
+      optimisticOffer,
+      ...(newOffer.startImmediately
+        ? prev.map((o) => (o.isActive ? { ...o, isActive: false, status: 'paused' } : o))
+        : prev),
+    ]);
+    setShowCreateModal(false);
+
     try {
       setSaving(true);
-      await adminFetch('/admin/offers', {
+      const res = await adminFetch('/admin/offers', {
         method: 'POST',
         body: JSON.stringify({
           title: newOffer.title,
@@ -176,11 +240,13 @@ export default function AdminOffersPage() {
           stickerIds: newOffer.selectedStickerIds,
         }),
       });
-      setShowCreateModal(false);
+      if (res?.data?._id) {
+        setOffers((prev) => prev.map((o) => (o._id === tempId ? res.data : o)));
+      }
       setNewOffer((prev) => ({ ...prev, selectedStickerIds: [] }));
       setActionMsg('Top-10 Sticker Offer created');
-      await loadOffers();
     } catch (err) {
+      setOffers(prevOffers);
       alert(err.message || 'Failed to create offer');
     } finally {
       setSaving(false);

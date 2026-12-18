@@ -6,6 +6,29 @@ import { useRouter } from 'next/navigation'
 import GoogleButton from '../GoogleButton'
 import { useAuth } from '../../_context/AuthContext'
 
+function formatAuthError(payload, fallback) {
+  if (!payload) return fallback
+  if (typeof payload === 'string') return payload
+  if (Array.isArray(payload)) {
+    const joined = payload.filter((item) => typeof item === 'string' && item.trim()).join('. ')
+    return joined || fallback
+  }
+  if (typeof payload === 'object') {
+    const messages = []
+    for (const val of Object.values(payload)) {
+      if (typeof val === 'string' && val.trim()) {
+        messages.push(val.trim())
+      } else if (Array.isArray(val)) {
+        for (const item of val) {
+          if (typeof item === 'string' && item.trim()) messages.push(item.trim())
+        }
+      }
+    }
+    return messages.length > 0 ? messages.join('. ') : fallback
+  }
+  return fallback
+}
+
 // Client Component - interactive state and Google auth popup handling
 export default function AuthForm({ mode = 'signup' }) {
   const router = useRouter()
@@ -103,6 +126,23 @@ export default function AuthForm({ mode = 'signup' }) {
     e.preventDefault()
     setErrorMessage('')
     setSuccessMessage('')
+
+    const trimmedName = fullName.trim()
+    const trimmedEmail = email.trim()
+
+    if (isSignup && trimmedName.length < 2) {
+      setErrorMessage('Please enter your full name (at least 2 characters).')
+      return
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setErrorMessage('Please enter a valid email address.')
+      return
+    }
+    if (!password || password.length < 5) {
+      setErrorMessage('Minimum password length must be 5.')
+      return
+    }
+
     setLoading(true)
 
     const backendUrl = process.env.NEXT_PUBLIC_BACKENDURL || 'http://localhost:4000'
@@ -116,8 +156,8 @@ export default function AuthForm({ mode = 'signup' }) {
           },
           credentials: 'include',
           body: JSON.stringify({
-            name: fullName,
-            email,
+            name: trimmedName,
+            email: trimmedEmail,
             password,
           }),
         })
@@ -137,10 +177,19 @@ export default function AuthForm({ mode = 'signup' }) {
             setSuccessMessage("")
           }, 5000);
         } else if (res.status === 409) {
-          setErrorMessage(data?.error || 'User with this email already exists.')
+          setErrorMessage(
+            formatAuthError(
+              data?.error || data?.err || data?.message,
+              'User with this email already exists.'
+            )
+          )
         } else {
-          setErrorMessage(data?.error || 'Registration failed. Please check your details.')
-
+          setErrorMessage(
+            formatAuthError(
+              data?.error || data?.err || data?.message || data?.errors,
+              'Registration failed. Please check your details.'
+            )
+          )
         }
       } else {
         const res = await fetch(`${backendUrl}/auth/login`, {
@@ -150,7 +199,7 @@ export default function AuthForm({ mode = 'signup' }) {
           },
           credentials: 'include',
           body: JSON.stringify({
-            email,
+            email: trimmedEmail,
             password,
           }),
         })
@@ -172,9 +221,19 @@ export default function AuthForm({ mode = 'signup' }) {
             setEmail("")
           }, 800)
         } else if (res.status === 401 || res.status === 403) {
-          setErrorMessage(data?.error || 'Invalid email or password.')
+          setErrorMessage(
+            formatAuthError(
+              data?.error || data?.err || data?.message,
+              'Invalid email or password.'
+            )
+          )
         } else {
-          setErrorMessage(data?.error || 'Login failed. Please check your credentials.')
+          setErrorMessage(
+            formatAuthError(
+              data?.error || data?.err || data?.message || data?.errors,
+              'Login failed. Please check your credentials.'
+            )
+          )
         }
       }
     } catch (err) {

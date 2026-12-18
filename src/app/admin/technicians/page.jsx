@@ -20,19 +20,15 @@ export default function TechniciansPage() {
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
 
-  // Add Technician Modal
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [form, setForm] = useState({ name: '', email: '', phone: '', password: '' });
-  const [submitting, setSubmitting] = useState(false);
-  const [formError, setFormError] = useState('');
-
   // Profile Modal
   const [selectedTech, setSelectedTech] = useState(null);
   const [actionMsg, setActionMsg] = useState('');
+  const [removingId, setRemovingId] = useState(null);
 
   // Technician Applications
   const [applications, setApplications] = useState([]);
   const [reviewingId, setReviewingId] = useState(null);
+  const [selectedApp, setSelectedApp] = useState(null);
 
   const loadTechnicians = useCallback(async () => {
     try {
@@ -52,6 +48,44 @@ export default function TechniciansPage() {
   }, []);
 
   const handleReviewApplication = async (applicationId, decision) => {
+    const prevApplications = applications;
+    const prevTechnicians = technicians;
+    const targetApp = applications.find((a) => a._id === applicationId);
+
+    // Optimistic update
+    setApplications((prev) =>
+      prev.map((a) =>
+        a._id === applicationId
+          ? { ...a, status: decision, reviewedAt: new Date().toISOString() }
+          : a
+      )
+    );
+    if (decision === 'accepted' && targetApp) {
+      setTechnicians((prev) => {
+        const exists = prev.some(
+          (t) =>
+            (t.email && targetApp.email && t.email.toLowerCase() === targetApp.email.toLowerCase()) ||
+            (t.phone && targetApp.phone && t.phone === targetApp.phone)
+        );
+        if (exists) return prev;
+        return [
+          {
+            _id: `temp-${applicationId}`,
+            name: targetApp.fullName,
+            email: targetApp.email,
+            phone: targetApp.phone,
+            role: 'technician',
+            stats: { activeTasks: 0, completedTasks: 0, totalAssigned: 0 },
+            rating: { average: 0, count: 0 },
+          },
+          ...prev,
+        ];
+      });
+    }
+    if (selectedApp?._id === applicationId) {
+      setSelectedApp(null);
+    }
+
     try {
       setReviewingId(applicationId);
       setActionMsg('');
@@ -59,10 +93,90 @@ export default function TechniciansPage() {
         method: 'PATCH',
         body: JSON.stringify({ decision }),
       });
+      if (decision === 'accepted' && res?.data?.technician?._id) {
+        setTechnicians((prev) =>
+          prev.map((t) =>
+            t._id === `temp-${applicationId}`
+              ? {
+                  ...res.data.technician,
+                  stats: t.stats || { activeTasks: 0, completedTasks: 0, totalAssigned: 0 },
+                  rating: t.rating || { average: 0, count: 0 },
+                }
+              : t
+          )
+        );
+      }
       setActionMsg(res.message || `Application ${decision} and WhatsApp notification sent.`);
-      await loadTechnicians();
     } catch (err) {
+      setApplications(prevApplications);
+      setTechnicians(prevTechnicians);
       alert(err.message || `Failed to ${decision} application`);
+    } finally {
+      setReviewingId(null);
+    }
+  };
+
+  const handleRemoveTechnician = async (tech) => {
+    if (!tech?._id) return;
+    if (!confirm(`Remove ${tech.name || 'this technician'} from technicians? Their role will change to user.`)) {
+      return;
+    }
+    const prevTechnicians = technicians;
+    const prevApplications = applications;
+
+    // Optimistic update: remove technician and matching application
+    setTechnicians((prev) => prev.filter((t) => t._id !== tech._id));
+    setApplications((prev) =>
+      prev.filter(
+        (a) =>
+          a.createdTechnicianId !== tech._id &&
+          (!a.email || !tech.email || a.email.toLowerCase() !== tech.email.toLowerCase())
+      )
+    );
+    if (selectedTech?._id === tech._id) {
+      setSelectedTech(null);
+    }
+
+    try {
+      setRemovingId(tech._id);
+      setActionMsg('');
+      await adminFetch(`/admin/users/${tech._id}/role`, {
+        method: 'PATCH',
+        body: JSON.stringify({ role: 'user' }),
+      });
+      setActionMsg(`${tech.name || 'Technician'} removed from technicians (role changed to user).`);
+    } catch (err) {
+      setTechnicians(prevTechnicians);
+      setApplications(prevApplications);
+      alert(err.message || 'Failed to remove technician');
+    } finally {
+      setRemovingId(null);
+    }
+  };
+
+  const handleDeleteApplication = async (app) => {
+    if (!app?._id) return;
+    if (!confirm(`Remove application from ${app.fullName || 'this applicant'}?`)) {
+      return;
+    }
+    const prevApplications = applications;
+
+    // Optimistic update
+    setApplications((prev) => prev.filter((a) => a._id !== app._id));
+    if (selectedApp?._id === app._id) {
+      setSelectedApp(null);
+    }
+
+    try {
+      setReviewingId(app._id);
+      setActionMsg('');
+      await adminFetch(`/admin/technician-applications/${app._id}`, {
+        method: 'DELETE',
+      });
+      setActionMsg(`Application from ${app.fullName || 'applicant'} removed.`);
+    } catch (err) {
+      setApplications(prevApplications);
+      alert(err.message || 'Failed to remove application');
     } finally {
       setReviewingId(null);
     }
@@ -72,40 +186,6 @@ export default function TechniciansPage() {
     const t = setTimeout(loadTechnicians, 0);
     return () => clearTimeout(t);
   }, [loadTechnicians]);
-
-  const handleCreateTechnician = async (e) => {
-    e.preventDefault();
-    setFormError('');
-    try {
-      setSubmitting(true);
-      await adminFetch('/admin/technicians', {
-        method: 'POST',
-        body: JSON.stringify(form),
-      });
-      setShowAddModal(false);
-      setForm({ name: '', email: '', phone: '', password: '' });
-      setActionMsg('Technician added successfully');
-      await loadTechnicians();
-    } catch (err) {
-      setFormError(err.message || 'Failed to add technician');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleRoleChange = async (userId, newRole) => {
-    try {
-      await adminFetch(`/admin/users/${userId}/role`, {
-        method: 'PATCH',
-        body: JSON.stringify({ role: newRole }),
-      });
-      setSelectedTech(null);
-      setActionMsg(`Updated role to ${newRole}`);
-      await loadTechnicians();
-    } catch (err) {
-      alert(err.message || 'Failed to update role');
-    }
-  };
 
   const filtered = technicians.filter((t) => {
     const matchesSearch =
@@ -151,19 +231,9 @@ export default function TechniciansPage() {
           </p>
           <h1 className="text-2xl font-semibold text-gray-900">Technician management</h1>
           <p className="text-sm text-gray-500 mt-1">
-            Monitor authorized installers, active job workload, and onboard new technicians.
+            Monitor authorized installers, active job workload, and technician ratings.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setFormError('');
-            setShowAddModal(true);
-          }}
-          className="bg-[#4361EE] hover:bg-[#3a56d4] text-white text-sm font-medium px-4 py-2.5 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap border-none cursor-pointer"
-        >
-          + Add technician
-        </button>
       </div>
 
       {actionMsg && (
@@ -268,26 +338,43 @@ export default function TechniciansPage() {
                     )}
                   </div>
 
-                  {app.status === 'pending' && (
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleReviewApplication(app._id, 'accepted')}
-                        className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold border-none cursor-pointer disabled:opacity-50"
-                      >
-                        {isBusy ? 'Processing...' : '✓ Accept & Notify'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleReviewApplication(app._id, 'rejected')}
-                        className="px-3.5 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold border-none cursor-pointer disabled:opacity-50"
-                      >
-                        ✕ Reject &amp; Notify
-                      </button>
-                    </div>
-                  )}
+                  <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedApp(app)}
+                      className="px-3.5 py-2 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-xs font-semibold cursor-pointer"
+                    >
+                      View details
+                    </button>
+                    {app.status === 'pending' && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleReviewApplication(app._id, 'accepted')}
+                          className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold border-none cursor-pointer disabled:opacity-50"
+                        >
+                          {isBusy ? 'Processing...' : '✓ Accept & Notify'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleReviewApplication(app._id, 'rejected')}
+                          className="px-3.5 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold border-none cursor-pointer disabled:opacity-50"
+                        >
+                          ✕ Reject &amp; Notify
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleDeleteApplication(app)}
+                      className="px-3 py-2 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      Remove
+                    </button>
+                  </div>
                 </div>
               );
             })}
@@ -342,19 +429,38 @@ export default function TechniciansPage() {
                         <span className="text-[11px] uppercase font-semibold px-2 py-0.5 rounded bg-gray-100 text-gray-600">
                           {tech.role}
                         </span>
+                        {(tech.rating?.count || 0) === 0 ? (
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">
+                            No rating
+                          </span>
+                        ) : (
+                          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                            ★ {Number(tech.rating.average).toFixed(1)} ({tech.rating.count})
+                          </span>
+                        )}
                       </div>
                       <p className="text-xs text-gray-500 mt-0.5">
                         {tech.email} {tech.phone ? `· ${tech.phone}` : ''} · {completed} completed
                       </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedTech(tech)}
-                    className="text-sm text-[#4361EE] hover:text-[#3a56d4] font-medium whitespace-nowrap bg-transparent border-none cursor-pointer"
-                  >
-                    View profile
-                  </button>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTech(tech)}
+                      className="text-sm text-[#4361EE] hover:text-[#3a56d4] font-medium whitespace-nowrap bg-transparent border-none cursor-pointer"
+                    >
+                      View profile
+                    </button>
+                    <button
+                      type="button"
+                      disabled={removingId === tech._id}
+                      onClick={() => handleRemoveTechnician(tech)}
+                      className="px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-semibold whitespace-nowrap cursor-pointer disabled:opacity-50"
+                    >
+                      {removingId === tech._id ? 'Removing...' : 'Remove'}
+                    </button>
+                  </div>
                 </div>
               );
             })
@@ -362,79 +468,155 @@ export default function TechniciansPage() {
         </div>
       </div>
 
-      {/* Add Technician Modal */}
-      {showAddModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl">
-            <h3 className="text-lg font-bold text-gray-900 mb-1">Add or promote technician</h3>
-            <p className="text-xs text-gray-500 mb-4">
-              If the email already exists, the user will be promoted to technician. Otherwise a new account is created.
-            </p>
-            {formError && (
-              <div className="p-2.5 rounded-lg bg-red-50 text-red-700 text-xs mb-3">{formError}</div>
+      {/* Technician Application Details Modal */}
+      {selectedApp && (
+        <div
+          className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+          onClick={() => setSelectedApp(null)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-lg w-full max-h-[85vh] overflow-y-auto p-6 shadow-xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-gray-100 pb-3">
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-lg font-bold text-gray-900 m-0">{selectedApp.fullName}</h3>
+                  <span
+                    className={`text-[11px] font-bold uppercase px-2 py-0.5 rounded-full border ${
+                      selectedApp.status === 'accepted'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : selectedApp.status === 'rejected'
+                          ? 'bg-red-50 text-red-700 border-red-200'
+                          : 'bg-amber-50 text-amber-700 border-amber-200'
+                    }`}
+                  >
+                    {selectedApp.status}
+                  </span>
+                </div>
+                <p className="text-xs text-gray-500 mt-1 mb-0">
+                  Applied on{' '}
+                  {selectedApp.createdAt
+                    ? new Date(selectedApp.createdAt).toLocaleString('en-IN')
+                    : '—'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedApp(null)}
+                className="px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold border-none cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="bg-gray-50 rounded-xl p-3">
+                <p className="text-gray-400 font-semibold uppercase text-[10px] m-0">Email</p>
+                <p className="text-gray-900 font-medium mt-0.5 mb-0 break-all">{selectedApp.email}</p>
+              </div>
+              <div className="bg-gray-50 rounded-xl p-3">
+                <p className="text-gray-400 font-semibold uppercase text-[10px] m-0">Phone / WhatsApp</p>
+                <p className="text-gray-900 font-medium mt-0.5 mb-0">{selectedApp.phone}</p>
+              </div>
+              <div className="bg-gray-50 rounded-xl p-3">
+                <p className="text-gray-400 font-semibold uppercase text-[10px] m-0">City &amp; Pincode</p>
+                <p className="text-gray-900 font-medium mt-0.5 mb-0">
+                  {selectedApp.city}
+                  {selectedApp.pincode ? ` - ${selectedApp.pincode}` : ''}
+                </p>
+              </div>
+              <div className="bg-gray-50 rounded-xl p-3">
+                <p className="text-gray-400 font-semibold uppercase text-[10px] m-0">Experience</p>
+                <p className="text-gray-900 font-medium mt-0.5 mb-0">
+                  {selectedApp.experienceYears || 0} year(s)
+                </p>
+              </div>
+            </div>
+
+            {selectedApp.address && (
+              <div className="bg-gray-50 rounded-xl p-3 text-xs">
+                <p className="text-gray-400 font-semibold uppercase text-[10px] m-0">Address</p>
+                <p className="text-gray-900 font-medium mt-0.5 mb-0">{selectedApp.address}</p>
+              </div>
             )}
-            <form onSubmit={handleCreateTechnician} className="space-y-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Full name *</label>
-                <input
-                  required
-                  type="text"
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="e.g. Rahul Sharma"
-                  className="w-full rounded-lg border border-gray-300 p-2.5 text-sm"
-                />
+
+            {(selectedApp.skills || []).length > 0 && (
+              <div className="text-xs space-y-1.5">
+                <p className="text-gray-400 font-semibold uppercase text-[10px] m-0">Skills</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedApp.skills.map((sk) => (
+                    <span
+                      key={sk}
+                      className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-blue-50 text-[#4361EE] border border-blue-200"
+                    >
+                      {sk === 'tempered_glass' ? 'Tempered Glass' : 'Flip Cover'}
+                    </span>
+                  ))}
+                </div>
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Email *</label>
-                <input
-                  required
-                  type="email"
-                  value={form.email}
-                  onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  placeholder="rahul@apexguard.in"
-                  className="w-full rounded-lg border border-gray-300 p-2.5 text-sm"
-                />
+            )}
+
+            {selectedApp.toolsAvailable && (
+              <div className="bg-gray-50 rounded-xl p-3 text-xs">
+                <p className="text-gray-400 font-semibold uppercase text-[10px] m-0">Tools Available</p>
+                <p className="text-gray-900 font-medium mt-0.5 mb-0">{selectedApp.toolsAvailable}</p>
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Phone number</label>
-                <input
-                  type="tel"
-                  value={form.phone}
-                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                  placeholder="10-digit mobile"
-                  className="w-full rounded-lg border border-gray-300 p-2.5 text-sm"
-                />
+            )}
+
+            {selectedApp.notes && (
+              <div className="bg-gray-50 rounded-xl p-3 text-xs">
+                <p className="text-gray-400 font-semibold uppercase text-[10px] m-0">Applicant Notes</p>
+                <p className="text-gray-900 font-medium mt-0.5 mb-0 whitespace-pre-line">{selectedApp.notes}</p>
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Password (required for new users)
-                </label>
-                <input
-                  type="password"
-                  value={form.password}
-                  onChange={(e) => setForm({ ...form, password: e.target.value })}
-                  placeholder="Min 6 characters"
-                  className="w-full rounded-lg border border-gray-300 p-2.5 text-sm"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
+            )}
+
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-gray-100 flex-wrap">
+              {selectedApp.status === 'pending' ? (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={reviewingId === selectedApp._id}
+                    onClick={() => handleReviewApplication(selectedApp._id, 'accepted')}
+                    className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold border-none cursor-pointer disabled:opacity-50"
+                  >
+                    {reviewingId === selectedApp._id ? 'Processing...' : '✓ Accept & Notify'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={reviewingId === selectedApp._id}
+                    onClick={() => handleReviewApplication(selectedApp._id, 'rejected')}
+                    className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold border-none cursor-pointer disabled:opacity-50"
+                  >
+                    ✕ Reject &amp; Notify
+                  </button>
+                </div>
+              ) : (
+                <span className="text-xs text-gray-500">
+                  Reviewed{' '}
+                  {selectedApp.reviewedAt
+                    ? `on ${new Date(selectedApp.reviewedAt).toLocaleDateString('en-IN')}`
+                    : ''}
+                </span>
+              )}
+              <div className="flex items-center gap-2 ml-auto">
                 <button
                   type="button"
-                  onClick={() => setShowAddModal(false)}
-                  className="px-4 py-2 rounded-lg border border-gray-300 text-sm font-medium text-gray-700 bg-white cursor-pointer"
+                  disabled={reviewingId === selectedApp._id}
+                  onClick={() => handleDeleteApplication(selectedApp)}
+                  className="px-4 py-2 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-semibold cursor-pointer disabled:opacity-50"
                 >
-                  Cancel
+                  Remove
                 </button>
                 <button
-                  type="submit"
-                  disabled={submitting}
-                  className="px-4 py-2 rounded-lg bg-[#4361EE] text-white text-sm font-medium border-none cursor-pointer disabled:opacity-60"
+                  type="button"
+                  onClick={() => setSelectedApp(null)}
+                  className="px-4 py-2 rounded-lg bg-gray-900 text-white text-xs font-semibold border-none cursor-pointer"
                 >
-                  {submitting ? 'Saving...' : 'Save technician'}
+                  Close
                 </button>
               </div>
-            </form>
+            </div>
           </div>
         </div>
       )}
@@ -453,7 +635,7 @@ export default function TechniciansPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-3 text-center">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
               <div className="bg-gray-50 p-3 rounded-xl">
                 <p className="text-xs text-gray-500">Active</p>
                 <p className="text-xl font-bold text-gray-900">{selectedTech.stats?.activeTasks || 0}</p>
@@ -466,30 +648,30 @@ export default function TechniciansPage() {
                 <p className="text-xs text-gray-500">Total</p>
                 <p className="text-xl font-bold text-[#4361EE]">{selectedTech.stats?.totalAssigned || 0}</p>
               </div>
-            </div>
-
-            <div className="text-xs space-y-2 pt-2">
-              <p className="font-semibold text-gray-700">Change role</p>
-              <div className="flex gap-2">
-                {['technician', 'admin', 'user'].map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    disabled={selectedTech.role === r}
-                    onClick={() => handleRoleChange(selectedTech._id, r)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold capitalize border cursor-pointer ${
-                      selectedTech.role === r
-                        ? 'bg-[#4361EE] text-white border-[#4361EE]'
-                        : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
-                    }`}
-                  >
-                    {r}
-                  </button>
-                ))}
+              <div className="bg-amber-50/70 p-3 rounded-xl">
+                <p className="text-xs text-gray-500">Rating</p>
+                {(selectedTech.rating?.count || 0) === 0 ? (
+                  <p className="text-xs font-bold text-gray-500 mt-2">No rating</p>
+                ) : (
+                  <p className="text-lg font-bold text-amber-600 mt-0.5">
+                    ★ {Number(selectedTech.rating.average).toFixed(1)}{' '}
+                    <span className="text-[11px] font-medium text-gray-500">
+                      ({selectedTech.rating.count})
+                    </span>
+                  </p>
+                )}
               </div>
             </div>
 
-            <div className="flex justify-end pt-2">
+            <div className="flex justify-between items-center gap-2 pt-2">
+              <button
+                type="button"
+                disabled={removingId === selectedTech._id}
+                onClick={() => handleRemoveTechnician(selectedTech)}
+                className="px-4 py-2 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {removingId === selectedTech._id ? 'Removing...' : 'Remove Technician'}
+              </button>
               <button
                 type="button"
                 onClick={() => setSelectedTech(null)}

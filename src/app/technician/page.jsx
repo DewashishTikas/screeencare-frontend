@@ -19,7 +19,7 @@ export default function TechnicianDashboard() {
   const router = useRouter()
   const { user, loading: authLoading, logout } = useAuth()
   const [onDuty, setOnDuty] = useState(true)
-  const [activeTab, setActiveTab] = useState('assigned') // 'assigned' | 'inProgress' | 'completed'
+  const [activeTab, setActiveTab] = useState('inProgress') // 'inProgress' | 'completed'
   const [navTab, setNavTab] = useState('jobs') // 'jobs' | 'earnings'
   const [orders, setOrders] = useState([])
   const [loadingOrders, setLoadingOrders] = useState(true)
@@ -81,18 +81,17 @@ export default function TechnicianDashboard() {
   }, [authLoading, isAuthorized, fetchMyOrders])
 
   const grouped = useMemo(() => {
-    const assigned = orders
     const inProgress = []
     const completed = []
     for (const o of orders) {
       const ds = o.deliveryStatus || 'assigned'
       if (ds === 'delivered' || o.orderStatus === 'delivered') {
         completed.push(o)
-      } else if (ds === 'picked_up' || ds === 'out_for_delivery') {
+      } else if (ds !== 'cancelled' && o.orderStatus !== 'cancelled' && ds !== 'failed') {
         inProgress.push(o)
       }
     }
-    return { assigned, inProgress, completed }
+    return { inProgress, completed }
   }, [orders])
 
   const filteredJobs = grouped[activeTab] || []
@@ -223,12 +222,8 @@ export default function TechnicianDashboard() {
             </div>
           )}
 
-          {/* Summary Strip: Assigned | In Progress | Completed (non-clickable) */}
-          <div className="grid grid-cols-3 gap-2.5">
-            <div className="bg-white rounded-2xl border border-gray-200/80 p-3 text-center">
-              <div className="text-lg font-extrabold text-[#4361EE]">{grouped.assigned.length}</div>
-              <div className="text-[11px] font-semibold text-gray-500">Assigned</div>
-            </div>
+          {/* Summary Strip: In Progress | Completed (non-clickable) */}
+          <div className="grid grid-cols-2 gap-2.5">
             <div className="bg-white rounded-2xl border border-gray-200/80 p-3 text-center">
               <div className="text-lg font-extrabold text-amber-600">{grouped.inProgress.length}</div>
               <div className="text-[11px] font-semibold text-gray-500">In Progress</div>
@@ -243,7 +238,6 @@ export default function TechnicianDashboard() {
           <div className="flex items-center justify-between gap-2">
             <div className="flex bg-gray-100 p-1 rounded-xl gap-1 flex-1">
               {[
-                { key: 'assigned', label: `Assigned (${grouped.assigned.length})` },
                 { key: 'inProgress', label: `In Progress (${grouped.inProgress.length})` },
                 { key: 'completed', label: `Completed (${grouped.completed.length})` },
               ].map((t) => (
@@ -289,6 +283,9 @@ export default function TechnicianDashboard() {
                 const firstItem = order.items?.[0]
                 const totalQty = (order.items || []).reduce((s, i) => s + (i.quantity || 1), 0)
                 const addr = order.shippingAddress || {}
+                const isCompleted =
+                  order.deliveryStatus === 'delivered' || order.orderStatus === 'delivered'
+                const earned = Math.max(99, Math.round((Number(order.grandTotal) || 0) * 0.15))
 
                 return (
                   <div
@@ -347,22 +344,33 @@ export default function TechnicianDashboard() {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 pt-1">
-                      {addr.phone && (
-                        <a
-                          href={`tel:${addr.phone}`}
-                          className="px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white text-xs font-bold text-gray-700 hover:bg-gray-50 no-underline"
+                    {isCompleted ? (
+                      <div className="pt-1">
+                        <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs">
+                          <span className="font-bold text-emerald-800">Money Earned</span>
+                          <span className="font-extrabold text-emerald-700 text-sm">
+                            +₹{earned.toLocaleString('en-IN')}
+                          </span>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2 pt-1">
+                        {addr.phone && (
+                          <a
+                            href={`tel:${addr.phone}`}
+                            className="px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white text-xs font-bold text-gray-700 hover:bg-gray-50 no-underline"
+                          >
+                            📞 Call
+                          </a>
+                        )}
+                        <Link
+                          href={`/technician/${order._id}`}
+                          className="flex-1 py-2.5 px-4 rounded-xl bg-[#4361EE] hover:bg-[#3451de] text-white text-xs font-bold text-center no-underline"
                         >
-                          📞 Call
-                        </a>
-                      )}
-                      <Link
-                        href={`/technician/${order._id}`}
-                        className="flex-1 py-2.5 px-4 rounded-xl bg-[#4361EE] hover:bg-[#3451de] text-white text-xs font-bold text-center no-underline"
-                      >
-                        Open Job Flow →
-                      </Link>
-                    </div>
+                          Open Job Flow →
+                        </Link>
+                      </div>
+                    )}
                   </div>
                 )
               })}

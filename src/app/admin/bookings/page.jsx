@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { adminFetch } from '../_lib/adminApi';
 
 const deliveryStatusConfig = {
@@ -30,7 +30,6 @@ export default function BookingsPage() {
   const [orders, setOrders] = useState([]);
   const [total, setTotal] = useState(0);
   const [technicians, setTechnicians] = useState([]);
-  const [savedAddresses, setSavedAddresses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -47,8 +46,10 @@ export default function BookingsPage() {
 
   const [detailOrder, setDetailOrder] = useState(null);
   const [actionMsg, setActionMsg] = useState('');
+  const requestSeqRef = useRef(0);
 
   const loadData = useCallback(async () => {
+    const seq = ++requestSeqRef.current;
     try {
       setLoading(true);
       setError('');
@@ -58,20 +59,22 @@ export default function BookingsPage() {
       if (deliveryStatusFilter) params.set('deliveryStatus', deliveryStatusFilter);
       if (customerTypeFilter) params.set('customerType', customerTypeFilter);
 
-      const [ordersRes, techRes, addrRes] = await Promise.all([
+      const [ordersRes, techRes] = await Promise.all([
         adminFetch(`/admin/orders?${params.toString()}`),
         adminFetch('/admin/technicians'),
-        adminFetch('/admin/addresses'),
       ]);
 
+      if (seq !== requestSeqRef.current) return;
       setOrders(ordersRes.data || []);
       setTotal(ordersRes.total || 0);
       setTechnicians(techRes.data || []);
-      setSavedAddresses(addrRes.data || []);
     } catch (err) {
+      if (seq !== requestSeqRef.current) return;
       setError(err.message || 'Failed to load bookings');
     } finally {
-      setLoading(false);
+      if (seq === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [search, deliveryStatusFilter, customerTypeFilter]);
 
@@ -83,22 +86,42 @@ export default function BookingsPage() {
   const handleAssignTechnician = async (e) => {
     e.preventDefault();
     if (!assignModalOrder || !selectedTechId) return;
+    const prevOrders = orders;
+    const targetOrder = assignModalOrder;
+    const techObj = technicians.find((t) => t._id === selectedTechId) || {
+      _id: selectedTechId,
+      name: 'Assigned Technician',
+    };
+
+    // Optimistic update
+    setOrders((prev) =>
+      prev.map((o) =>
+        o._id === targetOrder._id
+          ? {
+              ...o,
+              assignedDeliveryPartnerId: techObj,
+              deliveryStatus: 'assigned',
+            }
+          : o
+      )
+    );
+    setAssignModalOrder(null);
+    setSelectedTechId('');
+    setAssignNotes('');
+
     try {
       setAssigning(true);
       await adminFetch('/delivery/assign', {
         method: 'POST',
         body: JSON.stringify({
-          orderId: assignModalOrder._id,
+          orderId: targetOrder._id,
           deliveryPartnerId: selectedTechId,
           notes: assignNotes.trim(),
         }),
       });
-      setActionMsg(`Assigned technician to ${assignModalOrder.orderNumber}`);
-      setAssignModalOrder(null);
-      setSelectedTechId('');
-      setAssignNotes('');
-      await loadData();
+      setActionMsg(`Assigned technician to ${targetOrder.orderNumber}`);
     } catch (err) {
+      setOrders(prevOrders);
       alert(err.message || 'Failed to assign technician');
     } finally {
       setAssigning(false);
@@ -107,14 +130,25 @@ export default function BookingsPage() {
 
   const handleMarkComplete = async (order) => {
     if (!confirm(`Mark order ${order.orderNumber} as completed/delivered?`)) return;
+    const prevOrders = orders;
+
+    // Optimistic update
+    setOrders((prev) =>
+      prev.map((o) =>
+        o._id === order._id
+          ? { ...o, orderStatus: 'delivered', deliveryStatus: 'delivered' }
+          : o
+      )
+    );
+
     try {
       await adminFetch(`/delivery/orders/${order._id}/complete`, {
         method: 'PATCH',
         body: JSON.stringify({ notes: 'Completed by admin' }),
       });
       setActionMsg(`Order ${order.orderNumber} marked completed`);
-      await loadData();
     } catch (err) {
+      setOrders(prevOrders);
       alert(err.message || 'Failed to complete order');
     }
   };
@@ -122,14 +156,25 @@ export default function BookingsPage() {
   const handleCancelOrder = async (order) => {
     const reason = prompt(`Enter cancellation reason for ${order.orderNumber}:`, 'Cancelled by admin');
     if (!reason) return;
+    const prevOrders = orders;
+
+    // Optimistic update
+    setOrders((prev) =>
+      prev.map((o) =>
+        o._id === order._id
+          ? { ...o, orderStatus: 'cancelled', deliveryStatus: 'cancelled' }
+          : o
+      )
+    );
+
     try {
       await adminFetch(`/delivery/orders/${order._id}/cancel`, {
         method: 'PATCH',
         body: JSON.stringify({ reason }),
       });
       setActionMsg(`Order ${order.orderNumber} cancelled`);
-      await loadData();
     } catch (err) {
+      setOrders(prevOrders);
       alert(err.message || 'Failed to cancel order');
     }
   };
@@ -439,44 +484,6 @@ export default function BookingsPage() {
             </tbody>
           </table>
         </div>
-      </div>
-
-      {/* Saved Customer & Business Addresses from Bookings */}
-      <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-        <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4">
-          <div className="flex items-center gap-3">
-            <h2 className="text-base font-semibold text-gray-900">Saved booking addresses</h2>
-            <span className="inline-flex items-center rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-700">
-              {savedAddresses.length} saved
-            </span>
-          </div>
-        </div>
-        {savedAddresses.length === 0 ? (
-          <p className="px-6 py-8 text-center text-sm text-gray-400">
-            No saved addresses yet. Addresses saved after bookings will appear here.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 p-6">
-            {savedAddresses.map((addr) => (
-              <div key={addr._id} className="p-4 rounded-xl border border-gray-200 bg-gray-50/50 text-xs space-y-1">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-gray-900 text-sm">{addr.name}</span>
-                  <span className="px-2 py-0.5 rounded-full bg-blue-50 text-[#4361EE] font-semibold uppercase text-[10px]">
-                    {addr.addressType || 'consumer'}
-                  </span>
-                </div>
-                <p className="text-gray-600">{addr.phone} {addr.userId?.email ? `· ${addr.userId.email}` : ''}</p>
-                <p className="text-gray-700">
-                  {addr.addressLine1}{addr.addressLine2 ? `, ${addr.addressLine2}` : ''}
-                </p>
-                <p className="text-gray-600">
-                  {addr.city}, {addr.state} - {addr.pincode}
-                </p>
-                {addr.landmark && <p className="text-gray-400">Landmark: {addr.landmark}</p>}
-              </div>
-            ))}
-          </div>
-        )}
       </div>
 
       {/* Assign Technician Modal */}

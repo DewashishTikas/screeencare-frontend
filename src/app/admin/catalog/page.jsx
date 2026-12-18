@@ -289,9 +289,43 @@ export default function CatalogPage() {
 
   const handleCreateProduct = async (e) => {
     e.preventDefault();
+    const prevProducts = products;
+    const tempId = `temp-prod-${Date.now()}`;
+    const matchedCat = categories.find((c) => c._id === newProduct.categoryId);
+    const matchedPhone = phones.find((p) => p._id === newProduct.phoneModelId);
+    const parsedFeatures = parseListInput(newProduct.featuresText);
+    const parsedSpecs = parseSpecsInput(newProduct.specificationsText);
+    const parsedKitItems = parseListInput(newProduct.kitItemsText);
+
+    const optimisticProduct = {
+      _id: tempId,
+      categoryId: matchedCat || newProduct.categoryId,
+      phoneModelId: matchedPhone || newProduct.phoneModelId,
+      name: newProduct.name,
+      sku: newProduct.sku,
+      price: Number(newProduct.price),
+      description: newProduct.description,
+      image: newProduct.image,
+      features: parsedFeatures,
+      specifications: parsedSpecs,
+      finish: newProduct.finish || null,
+      theme: newProduct.theme?.trim() || null,
+      kitItems: parsedKitItems,
+      isActive: true,
+      stock: {
+        quantity: Number(newProduct.initialQuantity),
+        availableQuantity: Number(newProduct.initialQuantity),
+        lowStockThreshold: Number(newProduct.lowStockThreshold),
+      },
+    };
+
+    // Optimistic update
+    setProducts((prev) => [optimisticProduct, ...prev]);
+    setShowAddProduct(false);
+
     try {
       setSaving(true);
-      await adminFetch('/admin/catalog/products', {
+      const res = await adminFetch('/admin/catalog/products', {
         method: 'POST',
         body: JSON.stringify({
           categoryId: newProduct.categoryId,
@@ -301,19 +335,32 @@ export default function CatalogPage() {
           price: Number(newProduct.price),
           description: newProduct.description,
           image: newProduct.image,
-          features: parseListInput(newProduct.featuresText),
-          specifications: parseSpecsInput(newProduct.specificationsText),
+          features: parsedFeatures,
+          specifications: parsedSpecs,
           finish: newProduct.finish || null,
           theme: newProduct.theme?.trim() || null,
-          kitItems: parseListInput(newProduct.kitItemsText),
+          kitItems: parsedKitItems,
           initialQuantity: Number(newProduct.initialQuantity),
           lowStockThreshold: Number(newProduct.lowStockThreshold),
         }),
       });
-      setShowAddProduct(false);
+      if (res?.data?._id) {
+        setProducts((prev) =>
+          prev.map((p) =>
+            p._id === tempId
+              ? {
+                  ...res.data,
+                  categoryId: res.data.categoryId?.name ? res.data.categoryId : matchedCat || res.data.categoryId,
+                  phoneModelId: res.data.phoneModelId?.name ? res.data.phoneModelId : matchedPhone || res.data.phoneModelId,
+                  stock: res.data.stock || optimisticProduct.stock,
+                }
+              : p
+          )
+        );
+      }
       setActionMsg('Product and Stock record created');
-      await loadCatalog();
     } catch (err) {
+      setProducts(prevProducts);
       alert(err.message || 'Failed to create product');
     } finally {
       setSaving(false);
@@ -322,17 +369,42 @@ export default function CatalogPage() {
 
   const handleCreateModel = async (e) => {
     e.preventDefault();
+    const prevPhones = phones;
+    const tempId = `temp-model-${Date.now()}`;
+    const matchedBrand = brands.find((b) => b._id === newModel.brandId);
+    const optimisticPhone = {
+      _id: tempId,
+      name: newModel.name,
+      brandId: matchedBrand || newModel.brandId,
+    };
+
+    // Optimistic update
+    setPhones((prev) => [...prev, optimisticPhone]);
+    setShowAddModel(false);
+    const payload = { ...newModel };
+    setNewModel({ brandId: '', name: '' });
+
     try {
       setSaving(true);
-      await adminFetch('/admin/catalog/models', {
+      const res = await adminFetch('/admin/catalog/models', {
         method: 'POST',
-        body: JSON.stringify(newModel),
+        body: JSON.stringify(payload),
       });
-      setShowAddModel(false);
-      setNewModel({ brandId: '', name: '' });
+      if (res?.data?._id) {
+        setPhones((prev) =>
+          prev.map((ph) =>
+            ph._id === tempId
+              ? {
+                  ...res.data,
+                  brandId: res.data.brandId?.name ? res.data.brandId : matchedBrand || res.data.brandId,
+                }
+              : ph
+          )
+        );
+      }
       setActionMsg('Phone model added to catalog');
-      await loadCatalog();
     } catch (err) {
+      setPhones(prevPhones);
       alert(err.message || 'Failed to create phone model');
     } finally {
       setSaving(false);
@@ -340,14 +412,22 @@ export default function CatalogPage() {
   };
 
   const handleToggleProductActive = async (product) => {
+    const prevProducts = products;
+    const nextActive = !product.isActive;
+
+    // Optimistic update
+    setProducts((prev) =>
+      prev.map((p) => (p._id === product._id ? { ...p, isActive: nextActive } : p))
+    );
+
     try {
       await adminFetch(`/admin/catalog/products/${product._id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ isActive: !product.isActive }),
+        body: JSON.stringify({ isActive: nextActive }),
       });
-      setActionMsg(`Product ${product.sku} marked ${!product.isActive ? 'active' : 'inactive'}`);
-      await loadCatalog();
+      setActionMsg(`Product ${product.sku} marked ${nextActive ? 'active' : 'inactive'}`);
     } catch (err) {
+      setProducts(prevProducts);
       alert(err.message || 'Failed to update product status');
     }
   };
@@ -355,26 +435,52 @@ export default function CatalogPage() {
   const handleSaveEditProduct = async (e) => {
     e.preventDefault();
     if (!editingProduct) return;
+    const prevProducts = products;
+    const target = editingProduct;
+    const parsedFeatures = parseListInput(target.featuresText);
+    const parsedSpecs = parseSpecsInput(target.specificationsText);
+    const parsedKitItems = parseListInput(target.kitItemsText);
+
+    // Optimistic update
+    setProducts((prev) =>
+      prev.map((p) =>
+        p._id === target._id
+          ? {
+              ...p,
+              name: target.name,
+              price: Number(target.price),
+              description: target.description || '',
+              image: target.image || '',
+              features: parsedFeatures,
+              specifications: parsedSpecs,
+              finish: target.finish || null,
+              theme: target.theme?.trim() || null,
+              kitItems: parsedKitItems,
+            }
+          : p
+      )
+    );
+    setEditingProduct(null);
+
     try {
       setSaving(true);
-      await adminFetch(`/admin/catalog/products/${editingProduct._id}`, {
+      await adminFetch(`/admin/catalog/products/${target._id}`, {
         method: 'PATCH',
         body: JSON.stringify({
-          name: editingProduct.name,
-          price: Number(editingProduct.price),
-          description: editingProduct.description || '',
-          image: editingProduct.image || '',
-          features: parseListInput(editingProduct.featuresText),
-          specifications: parseSpecsInput(editingProduct.specificationsText),
-          finish: editingProduct.finish || null,
-          theme: editingProduct.theme?.trim() || null,
-          kitItems: parseListInput(editingProduct.kitItemsText),
+          name: target.name,
+          price: Number(target.price),
+          description: target.description || '',
+          image: target.image || '',
+          features: parsedFeatures,
+          specifications: parsedSpecs,
+          finish: target.finish || null,
+          theme: target.theme?.trim() || null,
+          kitItems: parsedKitItems,
         }),
       });
-      setEditingProduct(null);
       setActionMsg('Product updated');
-      await loadCatalog();
     } catch (err) {
+      setProducts(prevProducts);
       alert(err.message || 'Failed to update product');
     } finally {
       setSaving(false);

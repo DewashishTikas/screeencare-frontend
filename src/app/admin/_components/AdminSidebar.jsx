@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import Image from 'next/image'
 import { usePathname, useRouter } from 'next/navigation'
 import { useAuth } from '../../_context/AuthContext'
 
@@ -89,13 +90,16 @@ export default function AdminSidebar() {
   }
 
   return (
-    <aside className="w-56 min-h-screen bg-white border-r border-gray-200 flex flex-col py-6 px-3 shrink-0">
+    <aside className="sticky top-0 h-screen w-56 bg-white border-r border-gray-200 flex flex-col py-6 px-3 shrink-0 overflow-y-auto">
       {/* Brand */}
       <Link href="/admin" className="flex items-center gap-2.5 px-3 mb-8 no-underline">
-        <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
-          <rect width="28" height="28" rx="7" fill="#4361EE" />
-          <path d="M8 14.5L11.5 18L20 9.5" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
+        <Image
+          src="/logo.webp"
+          alt="Apexguard"
+          width={36}
+          height={36}
+          className="w-9 h-9 object-contain shrink-0"
+        />
         <div>
           <span className="text-[15px] font-bold text-gray-900 tracking-tight">Apexguard</span>
           <span className="block text-[11px] text-gray-400 font-medium -mt-0.5">Admin</span>

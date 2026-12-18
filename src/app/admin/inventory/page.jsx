@@ -61,24 +61,60 @@ export default function InventoryPage() {
     e.preventDefault();
     if (!adjustTarget?.productId?._id) return;
 
+    const prevItems = items;
+    const prevSummary = summary;
+    const targetId = adjustTarget._id;
+    const productId = adjustTarget.productId._id;
+    const targetSku = adjustTarget.productId.sku;
+
+    const body = { lowStockThreshold: Number(thresholdVal) };
+    let nextQty = adjustTarget.quantity || 0;
+    if (adjustMode === 'add') {
+      const added = Math.abs(parseInt(adjustQty, 10) || 0);
+      body.addStock = added;
+      nextQty += added;
+    } else {
+      nextQty = Math.max(0, parseInt(adjustQty, 10) || 0);
+      body.quantity = nextQty;
+    }
+    const nextThresh = Math.max(0, Number(thresholdVal) || 0);
+    const nextAvailable = Math.max(0, nextQty - (adjustTarget.reservedQuantity || 0));
+    const nextStatus =
+      nextAvailable <= 0 ? 'out_of_stock' : nextAvailable < nextThresh ? 'low_stock' : 'in_stock';
+    const nextIsLowStock = nextAvailable <= 0 || nextAvailable < nextThresh;
+
+    // Optimistic update
+    const updatedItems = items.map((it) =>
+      it._id === targetId
+        ? {
+            ...it,
+            quantity: nextQty,
+            availableQuantity: nextAvailable,
+            lowStockThreshold: nextThresh,
+            status: nextStatus,
+            isLowStock: nextIsLowStock,
+          }
+        : it
+    );
+    setItems(updatedItems);
+    setSummary({
+      totalAvailable: updatedItems.reduce((s, it) => s + (it.availableQuantity ?? it.quantity ?? 0), 0),
+      totalSkus: updatedItems.length,
+      lowStockCount: updatedItems.filter((it) => it.isLowStock).length,
+      outOfStockCount: updatedItems.filter((it) => (it.availableQuantity ?? 0) <= 0).length,
+    });
+    setAdjustTarget(null);
+
     try {
       setSaving(true);
-      const body = { lowStockThreshold: Number(thresholdVal) };
-      if (adjustMode === 'add') {
-        body.addStock = Math.abs(parseInt(adjustQty, 10) || 0);
-      } else {
-        body.quantity = Math.max(0, parseInt(adjustQty, 10) || 0);
-      }
-
-      await adminFetch(`/admin/inventory/${adjustTarget.productId._id}`, {
+      await adminFetch(`/admin/inventory/${productId}`, {
         method: 'PATCH',
         body: JSON.stringify(body),
       });
-
-      setActionMsg(`Stock updated for ${adjustTarget.productId.sku}`);
-      setAdjustTarget(null);
-      await loadInventory();
+      setActionMsg(`Stock updated for ${targetSku}`);
     } catch (err) {
+      setItems(prevItems);
+      setSummary(prevSummary);
       alert(err.message || 'Failed to update stock');
     } finally {
       setSaving(false);
