@@ -44,7 +44,7 @@ export async function openRazorpayCheckout({
   razorpayOrderId,
   orderNumber,
   name = 'Apexguard',
-  description = 'Apexguard ScreenCare Order',
+  description = 'Apexguard Order',
   image = '/logo.webp',
   customer = {},
   notes = {},
@@ -60,6 +60,7 @@ export async function openRazorpayCheckout({
     : String(description).slice(0, 250)
 
   return new Promise((resolve, reject) => {
+    let settled = false
     const rzp = new window.Razorpay({
       key: keyId,
       amount,
@@ -81,16 +82,22 @@ export async function openRazorpayCheckout({
         color: themeColor,
       },
       handler: (response) => {
+        if (settled) return
+        settled = true
         resolve(response)
       },
       modal: {
         ondismiss: () => {
+          if (settled) return
+          settled = true
           reject(new Error('PAYMENT_CANCELLED'))
         },
       },
     })
 
     rzp.on('payment.failed', (resp) => {
+      if (settled) return
+      settled = true
       reject(new Error(resp?.error?.description || 'Razorpay payment failed'))
     })
 

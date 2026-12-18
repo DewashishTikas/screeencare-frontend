@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useRef, useEffect, useSyncExternalStore } from 'react'
+import { createPortal } from 'react-dom'
 import Link from 'next/link'
 import { useRouter, usePathname } from 'next/navigation'
 import { useAuth } from '../_context/AuthContext'
@@ -115,6 +116,14 @@ export default function Navbar() {
               className="no-underline text-gray-500 text-[15px] font-[450] hover:text-gray-900 transition-colors flex items-center gap-1.5"
             >
               <span>About us</span>
+            </Link>
+          </li>
+          <li>
+            <Link
+              href="/careers"
+              className="no-underline text-gray-500 text-[15px] font-[450] hover:text-gray-900 transition-colors flex items-center gap-1.5"
+            >
+              <span>Careers</span>
             </Link>
           </li>
           <li>
@@ -288,12 +297,14 @@ export default function Navbar() {
         </div>
       </div>
 
-      {/* Mobile / Tablet Sidebar Drawer */}
-      {mobileMenuOpen && (
-        <div
-          className="lg:hidden fixed inset-0 z-50 flex bg-black/45 backdrop-blur-xs"
-          onClick={() => setMobileMenuOpen(false)}
-        >
+      {/* Mobile / Tablet Sidebar Drawer (portaled to body so backdrop-blur covers the full page) */}
+      {mounted &&
+        mobileMenuOpen &&
+        createPortal(
+          <div
+            className="lg:hidden fixed inset-0 z-[100] flex bg-black/45 backdrop-blur-md"
+            onClick={() => setMobileMenuOpen(false)}
+          >
           <aside
             className="w-72 max-w-[85vw] h-screen bg-white shadow-2xl p-5 flex flex-col justify-between overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
@@ -345,6 +356,13 @@ export default function Navbar() {
                   className="px-3.5 py-2.5 rounded-xl text-sm font-semibold text-gray-700 hover:bg-gray-100 no-underline"
                 >
                   About us
+                </Link>
+                <Link
+                  href="/careers"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="px-3.5 py-2.5 rounded-xl text-sm font-semibold text-gray-700 hover:bg-gray-100 no-underline"
+                >
+                  Careers
                 </Link>
                 <Link
                   href="/contact"
@@ -416,7 +434,8 @@ export default function Navbar() {
               )}
             </div>
           </aside>
-        </div>
+        </div>,
+        document.body
       )}
     </nav>
   )

@@ -667,7 +667,7 @@ function TrackInstallationContent({ bookingDetails = {} }) {
                 {/* Invoice Header */}
                 <div className="flex flex-col sm:flex-row justify-between gap-4 border-b border-gray-200 pb-4">
                   <div>
-                    <div className="text-xl font-black text-[#4361EE]">Apexguard ScreenCare</div>
+                    <div className="text-xl font-black text-[#4361EE]">Apexguard</div>
                     <p className="text-xs text-gray-500 m-0 mt-0.5">
                       Doorstep Screen Protection &amp; Accessories
                     </p>

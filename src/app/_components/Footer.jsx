@@ -18,9 +18,21 @@ export default function Footer() {
           <strong className="text-base font-bold text-gray-900">Apexguard</strong>
           <span className="text-[13px] text-gray-400">Doorstep screen-protector installation.</span>
         </div>
-        <nav className="flex gap-7 max-md:flex-wrap max-md:justify-center max-md:gap-4">
+        <nav className="flex flex-wrap justify-center gap-5 max-md:gap-4">
           <Link href="/about" className="text-[13px] text-gray-500 no-underline hover:text-gray-900 transition-colors">
             About us
+          </Link>
+          <Link href="/blog" className="text-[13px] text-gray-500 no-underline hover:text-gray-900 transition-colors">
+            Blog
+          </Link>
+          <Link href="/careers" className="text-[13px] text-gray-500 no-underline hover:text-gray-900 transition-colors">
+            Careers
+          </Link>
+          <Link href="/partners" className="text-[13px] text-gray-500 no-underline hover:text-gray-900 transition-colors">
+            Partners
+          </Link>
+          <Link href="/testimonials" className="text-[13px] text-gray-500 no-underline hover:text-gray-900 transition-colors">
+            Testimonials
           </Link>
           <Link href="/contact" className="text-[13px] text-gray-500 no-underline hover:text-gray-900 transition-colors">
             Contact

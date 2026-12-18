@@ -85,6 +85,41 @@ function TechnicianJobDetailsContent({ params }) {
 
   const runAction = async (endpoint, body = {}) => {
     if (!order?._id) return
+    const prevOrder = order
+    const prevShowCancelBox = showCancelBox
+    const nowIso = new Date().toISOString()
+
+    // Optimistic update (no reload)
+    const statusPatch =
+      endpoint === 'pickup'
+        ? {
+            deliveryStatus: 'picked_up',
+            delivery: { ...(order.delivery || {}), pickupTime: nowIso },
+          }
+        : endpoint === 'out-for-delivery'
+          ? {
+              deliveryStatus: 'out_for_delivery',
+              delivery: { ...(order.delivery || {}), outForDeliveryTime: nowIso },
+            }
+          : endpoint === 'complete'
+            ? {
+                deliveryStatus: 'delivered',
+                orderStatus: 'delivered',
+                paymentStatus: order.paymentStatus === 'pending' ? 'paid' : order.paymentStatus,
+                delivery: { ...(order.delivery || {}), deliveryTime: nowIso },
+              }
+            : endpoint === 'cancel'
+              ? {
+                  deliveryStatus: 'cancelled',
+                  orderStatus: 'cancelled',
+                }
+              : {}
+
+    setOrder((prev) => (prev ? { ...prev, ...statusPatch } : prev))
+    if (endpoint === 'cancel') {
+      setShowCancelBox(false)
+    }
+
     try {
       setUpdating(true)
       setError('')
@@ -98,9 +133,13 @@ function TechnicianJobDetailsContent({ params }) {
       if (!res.ok) {
         throw new Error(json.error || 'Failed to update job status')
       }
-      await loadOrder()
       setNotes('')
+      if (endpoint === 'cancel') {
+        setCancelReason('')
+      }
     } catch (err) {
+      setOrder(prevOrder)
+      setShowCancelBox(prevShowCancelBox)
       setError(err.message || 'Action failed')
     } finally {
       setUpdating(false)

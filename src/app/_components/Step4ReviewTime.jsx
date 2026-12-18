@@ -347,12 +347,18 @@ export default function Step4ReviewTime({
       onConfirm()
     } catch (err) {
       if (err.message === 'PAYMENT_CANCELLED' && createdPaymentOrder?.orderId) {
-        await fetch(`${backendUrl}/payments/cancel`, {
+        const cancelRes = await fetch(`${backendUrl}/payments/cancel`, {
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ orderId: createdPaymentOrder.orderId, reason: 'User dismissed Razorpay modal' }),
-        }).catch(() => {})
+        }).catch(() => null)
+        const cancelJson = cancelRes ? await cancelRes.json().catch(() => ({})) : {}
+        if (cancelJson?.alreadyPaid) {
+          await refreshCart()
+          onConfirm()
+          return
+        }
         setPaymentError('Payment was cancelled. Please try again or choose Pay After Installation.')
       } else {
         setPaymentError(err.message || 'Could not complete payment. Please try again.')

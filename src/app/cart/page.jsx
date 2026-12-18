@@ -552,12 +552,19 @@ function CartPageContent() {
       window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (err) {
       if (err.message === 'PAYMENT_CANCELLED' && createdOrderData?.orderId) {
-        await fetch(`${BACKEND_URL}/payments/cancel`, {
+        const cancelRes = await fetch(`${BACKEND_URL}/payments/cancel`, {
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ orderId: createdOrderData.orderId, reason: 'User dismissed Razorpay modal' }),
-        }).catch(() => {})
+        }).catch(() => null)
+        const cancelJson = cancelRes ? await cancelRes.json().catch(() => ({})) : {}
+        if (cancelJson?.alreadyPaid) {
+          router.push(
+            `/confirmed?orderNumber=${encodeURIComponent(createdOrderData.orderNumber)}&clearCartType=${encodeURIComponent(customerType)}`
+          )
+          return
+        }
         setErrorMsg('Payment was cancelled. Your cart items are still saved.')
       } else {
         setErrorMsg(err.message || 'Could not complete checkout. Please try again.')
