@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { motion, AnimatePresence } from 'motion/react'
 import Footer from '../_components/Footer'
 import { TESTIMONIALS_DATA } from '../_components/TestimonialsMarquee'
+import { fetchCmsSection } from '../_lib/cmsApi'
 
 const FILTERS = ['All', 'Doorstep Installation', 'Individual', 'Business']
 
@@ -19,15 +20,46 @@ function getInitials(name) {
 }
 
 export default function TestimonialsPage() {
+  const [testimonials, setTestimonials] = useState(TESTIMONIALS_DATA)
+  const [cmsHeading, setCmsHeading] = useState('')
+  const [cmsSubheading, setCmsSubheading] = useState('')
   const [filter, setFilter] = useState('All')
   const [activeIndex, setActiveIndex] = useState(0)
   const [direction, setDirection] = useState(1)
   const [isPaused, setIsPaused] = useState(false)
 
+  useEffect(() => {
+    let active = true
+    fetchCmsSection('testimonials', null).then((data) => {
+      if (!active || !data) return
+      if (data.heading) setCmsHeading(data.heading)
+      if (data.subheading) setCmsSubheading(data.subheading)
+      if (Array.isArray(data.items) && data.items.length > 0) {
+        setTestimonials(
+          data.items.map((t, i) => ({
+            id: t.id || i + 1,
+            name: t.name || 'Customer',
+            city: t.city || t.role || 'India',
+            type: t.type || t.tag || 'Doorstep Installation',
+            rating: Number(t.rating) || 5,
+            product: t.product || '',
+            quote: t.quote || '',
+          }))
+        )
+        setActiveIndex(0)
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
   const visible =
     filter === 'All'
-      ? TESTIMONIALS_DATA
-      : TESTIMONIALS_DATA.filter((t) => t.type === filter)
+      ? testimonials
+      : testimonials.filter((t) =>
+          String(t.type || '').toLowerCase().includes(filter.toLowerCase())
+        )
 
   const total = visible.length
   const safeIndex = total > 0 ? activeIndex % total : 0

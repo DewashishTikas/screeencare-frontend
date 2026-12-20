@@ -31,6 +31,9 @@ export default function Footer() {
           <Link href="/partners" className="text-[13px] text-gray-500 no-underline hover:text-gray-900 transition-colors">
             Partners
           </Link>
+          <Link href="/pricing" className="text-[13px] text-gray-500 no-underline hover:text-gray-900 transition-colors">
+            Vendor Pricing
+          </Link>
           <Link href="/testimonials" className="text-[13px] text-gray-500 no-underline hover:text-gray-900 transition-colors">
             Testimonials
           </Link>

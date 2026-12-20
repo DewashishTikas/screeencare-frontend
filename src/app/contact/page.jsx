@@ -1,10 +1,12 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import Footer from '../_components/Footer'
+import { fetchCmsSection } from '../_lib/cmsApi'
 
 export default function ContactPage() {
+  const [cms, setCms] = useState(null)
   const [form, setForm] = useState({
     name: '',
     email: '',
@@ -15,6 +17,16 @@ export default function ContactPage() {
   const [submitted, setSubmitted] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
+
+  useEffect(() => {
+    let active = true
+    fetchCmsSection('contact', null).then((data) => {
+      if (active && data) setCms(data)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -45,11 +57,19 @@ export default function ContactPage() {
             Contact Apexguard
           </span>
           <h1 className="text-3xl sm:text-4xl font-extrabold text-gray-900 tracking-tight m-0">
-            We&apos;re here to help with your device care
+            {cms?.heading || "We're here to help with your device care"}
           </h1>
           <p className="text-sm sm:text-base text-gray-500 max-w-2xl mx-auto">
-            Questions about doorstep installation, order tracking, bulk business orders, or offers? Reach out and our support team will respond promptly.
+            {cms?.subheading ||
+              'Questions about doorstep installation, order tracking, bulk business orders, or offers? Reach out and our support team will respond promptly.'}
           </p>
+          {cms && (cms.email || cms.phone || cms.supportHours) && (
+            <div className="pt-2 flex flex-wrap items-center justify-center gap-4 text-xs font-medium text-gray-600">
+              {cms.email && <span>Email: <strong>{cms.email}</strong></span>}
+              {cms.phone && <span>Phone: <strong>{cms.phone}</strong></span>}
+              {cms.supportHours && <span>Hours: <strong>{cms.supportHours}</strong></span>}
+            </div>
+          )}
         </div>
       </section>
 

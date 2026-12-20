@@ -120,6 +120,14 @@ export default function Navbar() {
           </li>
           <li>
             <Link
+              href="/pricing"
+              className="no-underline text-gray-500 text-[15px] font-[450] hover:text-gray-900 transition-colors flex items-center gap-1.5"
+            >
+              <span>Pricing</span>
+            </Link>
+          </li>
+          <li>
+            <Link
               href="/careers"
               className="no-underline text-gray-500 text-[15px] font-[450] hover:text-gray-900 transition-colors flex items-center gap-1.5"
             >

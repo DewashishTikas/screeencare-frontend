@@ -1,9 +1,10 @@
 'use client'
 
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '../_context/AuthContext'
+import { fetchCmsSection } from '../_lib/cmsApi'
 
 const colorMap = {
   yellow: {
@@ -109,6 +110,17 @@ function AboutBubbleCard({ color = 'yellow', children, className = '' }) {
 export default function AboutPage() {
   const router = useRouter()
   const { user } = useAuth()
+  const [cms, setCms] = useState(null)
+
+  useEffect(() => {
+    let active = true
+    fetchCmsSection('about', null).then((data) => {
+      if (active && data) setCms(data)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
 
   const handleBookClick = () => {
     if (!user) {
@@ -125,18 +137,21 @@ export default function AboutPage() {
         <div className="max-w-[1000px] mx-auto text-center">
           <div className="inline-flex items-center gap-2 bg-blue-100/70 text-[#2563EB] text-xs font-bold px-3.5 py-1.5 rounded-full mb-6 uppercase tracking-wider">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span>Guaranteed Service Within 1 Hour</span>
+            <span>{cms?.badge || 'Guaranteed Service Within 1 Hour'}</span>
           </div>
 
           <h1 className="text-3xl sm:text-5xl font-extrabold text-gray-900 tracking-tight leading-[1.18] mb-6 font-heading">
-            Professional Screen Protection, <br className="hidden sm:inline" />
-            At Your Doorstep <span className="text-[#4361EE]">In Under 60 Minutes</span>.
+            {cms?.heading || (
+              <>
+                Professional Screen Protection, <br className="hidden sm:inline" />
+                At Your Doorstep <span className="text-[#4361EE]">In Under 60 Minutes</span>.
+              </>
+            )}
           </h1>
 
           <p className="text-base sm:text-lg text-gray-600 max-w-[720px] mx-auto leading-relaxed mb-10">
-            No more waiting in phone repair lines. No more frustrating dust bubbles from DIY kits.
-            Apexguard dispatches verified, certified technicians equipped with mobile dust-free kits
-            straight to your home, office, or coffee shop in 60 minutes or less.
+            {cms?.subheading ||
+              'No more waiting in phone repair lines. No more frustrating dust bubbles from DIY kits. Apexguard dispatches verified, certified technicians equipped with mobile dust-free kits straight to your home, office, or coffee shop in 60 minutes or less.'}
           </p>
 
           <div className="flex items-center justify-center gap-4 flex-wrap">

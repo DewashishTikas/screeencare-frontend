@@ -7,6 +7,7 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { useAuth } from '../_context/AuthContext'
 import { fetchActiveOfferStatus } from '../_lib/offerApi'
+import { fetchCmsSection } from '../_lib/cmsApi'
 
 const CAROUSEL_IMAGES = [
   { src: '/carousal1.webp', alt: 'Doorstep screen protector installation' },
@@ -22,6 +23,17 @@ export default function HeroSection() {
   const [toastTitle, setToastTitle] = useState('Please Sign In')
   const [activeSlide, setActiveSlide] = useState(0)
   const [isOfferOn, setIsOfferOn] = useState(false)
+  const [homeCms, setHomeCms] = useState(null)
+
+  useEffect(() => {
+    let active = true
+    fetchCmsSection('home', null).then((data) => {
+      if (active && data) setHomeCms(data)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
 
   useEffect(() => {
     if (user?.role === 'admin') {
@@ -115,21 +127,31 @@ export default function HeroSection() {
           viewport={{ once: true, amount: 0.3 }}
           transition={{ duration: 0.7, ease: 'easeOut' }}
         >
+          {homeCms?.announcementBanner ? (
+            <div className="mb-3 inline-flex w-fit items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3.5 py-1 text-xs font-semibold text-[#4361EE]">
+              {homeCms.announcementBanner}
+            </div>
+          ) : null}
+
           {/* Heading */}
           <h1 className="text-[44px] max-md:text-[34px] max-sm:text-[28px] font-bold leading-[1.15] tracking-tight text-gray-900 mb-3 font-heading">
-            A screen protector,<br />
-            fitted at your doorstep.
+            {homeCms?.heroTitle || (
+              <>
+                A screen protector,<br />
+                fitted at your doorstep.
+              </>
+            )}
           </h1>
 
           {/* Big Tagline Below Heading */}
           <p className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#4361EE] mb-4 font-heading">
-            Guard it, Style it, Love it
+            {homeCms?.heroBadge || 'Guard it, Style it, Love it'}
           </p>
 
           {/* Description */}
           <p className="text-base leading-relaxed text-gray-500 mb-7 max-w-[420px]">
-            Choose a compatible protector, pick a convenient time, and
-            get certified professional installation at your doorstep within 60 minutes.
+            {homeCms?.heroSubtitle ||
+              'Choose a compatible protector, pick a convenient time, and get certified professional installation at your doorstep within 60 minutes.'}
           </p>
 
           {/* Buttons: For Individual, For Business & Explore Stickers (when offer is ON) */}
@@ -158,7 +180,7 @@ export default function HeroSection() {
                   <circle cx="12" cy="7" r="4" />
                 </svg>
               )}
-              <span>{isCheckingAuth ? 'Verifying...' : 'For Individual'}</span>
+              <span>{isCheckingAuth ? 'Verifying...' : (homeCms?.ctaPrimaryText || 'For Individual')}</span>
             </button>
 
             {/* For Business Button */}
@@ -175,7 +197,7 @@ export default function HeroSection() {
                 <rect x="2" y="7" width="20" height="14" rx="2" ry="2" />
                 <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
               </svg>
-              <span>For Business</span>
+              <span>{homeCms?.ctaSecondaryText || 'For Business'}</span>
             </Link>
 
             {/* Explore Stickers Button (shown only when offer is ON) */}

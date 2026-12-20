@@ -1,8 +1,9 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import Footer from '../_components/Footer'
+import { fetchCmsSection, submitCareerApplication } from '../_lib/cmsApi'
 
 const OPENINGS = [
   {
@@ -41,6 +42,11 @@ const OPENINGS = [
 ]
 
 export default function CareersPage() {
+  const [openings, setOpenings] = useState(OPENINGS)
+  const [heading, setHeading] = useState('Build the Future of Doorstep Device Care')
+  const [subheading, setSubheading] = useState(
+    'Explore full-time roles, internship opportunities, and field technician openings across our growing network.'
+  )
   const [form, setForm] = useState({
     fullName: '',
     email: '',
@@ -52,6 +58,35 @@ export default function CareersPage() {
   const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
+
+  useEffect(() => {
+    let active = true
+    fetchCmsSection('careers', null).then((data) => {
+      if (!active || !data) return
+      if (data.heading) setHeading(data.heading)
+      if (data.subheading) setSubheading(data.subheading)
+      if (Array.isArray(data.openings) && data.openings.length > 0) {
+        const mapped = data.openings
+          .filter((j) => j.isActive !== false)
+          .map((j, idx) => ({
+            id: j.id || `job-${idx}`,
+            title: j.title || 'Open Role',
+            type: j.type || 'Full-Time',
+            location: j.location || 'Remote / Hybrid',
+            summary: j.description || j.summary || '',
+            isTechnicianPortal: Boolean(j.isTechnicianPortal),
+          }))
+        if (mapped.length > 0) {
+          setOpenings(mapped)
+          const firstFormRole = mapped.find((j) => !j.isTechnicianPortal) || mapped[0]
+          setForm((prev) => ({ ...prev, role: firstFormRole.title }))
+        }
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [])
 
   const handleApplyClick = (roleTitle) => {
     setForm((prev) => ({ ...prev, role: roleTitle }))
@@ -67,17 +102,32 @@ export default function CareersPage() {
       return
     }
     setSubmitting(true)
-    await new Promise((resolve) => setTimeout(resolve, 450))
-    setSubmitting(false)
-    setSubmitted(true)
-    setForm({
-      fullName: '',
-      email: '',
-      phone: '',
-      role: OPENINGS[1].title,
-      portfolioUrl: '',
-      message: '',
-    })
+    try {
+      const matchedJob = openings.find((j) => j.title === form.role)
+      await submitCareerApplication({
+        jobId: matchedJob?.id || '',
+        jobTitle: form.role,
+        fullName: form.fullName,
+        email: form.email,
+        phone: form.phone,
+        portfolioUrl: form.portfolioUrl,
+        coverNote: form.message,
+      })
+      setSubmitted(true)
+      const firstFormRole = openings.find((j) => !j.isTechnicianPortal) || openings[0]
+      setForm({
+        fullName: '',
+        email: '',
+        phone: '',
+        role: firstFormRole?.title || '',
+        portfolioUrl: '',
+        message: '',
+      })
+    } catch (err) {
+      setErrorMsg(err.message || 'Failed to submit application. Please try again.')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -89,10 +139,10 @@ export default function CareersPage() {
             Careers at ApexGuard
           </span>
           <h1 className="text-3xl sm:text-4xl font-extrabold text-gray-900 tracking-tight m-0">
-            Build the Future of Doorstep Device Care
+            {heading}
           </h1>
           <p className="text-sm sm:text-base text-gray-500 max-w-2xl mx-auto">
-            Explore full-time roles, internship opportunities, and field technician openings across our growing network.
+            {subheading}
           </p>
         </div>
       </section>
@@ -110,7 +160,7 @@ export default function CareersPage() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {OPENINGS.map((job) => (
+            {openings.map((job) => (
               <div
                 key={job.id}
                 className="bg-white rounded-2xl border border-gray-200/90 shadow-xs p-6 flex flex-col justify-between gap-4"
@@ -236,7 +286,7 @@ export default function CareersPage() {
                     onChange={(e) => setForm({ ...form, role: e.target.value })}
                     className="w-full h-10 px-3 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#4361EE] bg-white"
                   >
-                    {OPENINGS.filter((j) => !j.isTechnicianPortal).map((j) => (
+                    {openings.filter((j) => !j.isTechnicianPortal).map((j) => (
                       <option key={j.id} value={j.title}>
                         {j.title}
                       </option>

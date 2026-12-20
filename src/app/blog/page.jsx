@@ -1,8 +1,9 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import Footer from '../_components/Footer'
+import { fetchCmsSection } from '../_lib/cmsApi'
 
 const CATEGORIES = ['All', 'Guides', 'Industry Updates', 'Company News']
 
@@ -64,13 +65,49 @@ const ARTICLES = [
 ]
 
 export default function BlogPage() {
+  const [articles, setArticles] = useState(ARTICLES)
+  const [heading, setHeading] = useState('Device Care Guides, News & Industry Updates')
+  const [subheading, setSubheading] = useState(
+    'Knowledge-sharing articles on smartphone protection, retail trends, and updates from the ApexGuard team.'
+  )
   const [selectedCategory, setSelectedCategory] = useState('All')
   const [activeArticle, setActiveArticle] = useState(null)
 
+  useEffect(() => {
+    let active = true
+    fetchCmsSection('blog', null).then((data) => {
+      if (!active || !data) return
+      if (data.heading) setHeading(data.heading)
+      if (data.subheading) setSubheading(data.subheading)
+      if (Array.isArray(data.posts) && data.posts.length > 0) {
+        setArticles(
+          data.posts.map((p, idx) => ({
+            id: p.id || `post-${idx}`,
+            category: p.category || 'General',
+            date: p.publishedAt || p.date || '',
+            readTime: p.readTime || '3 min read',
+            title: p.title || '',
+            excerpt: p.excerpt || '',
+            content: Array.isArray(p.content)
+              ? p.content
+              : String(p.content || '')
+                  .split(/\n+/)
+                  .filter(Boolean),
+          }))
+        )
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const categories = ['All', ...Array.from(new Set(articles.map((a) => a.category).filter(Boolean)))]
+
   const filtered =
     selectedCategory === 'All'
-      ? ARTICLES
-      : ARTICLES.filter((a) => a.category === selectedCategory)
+      ? articles
+      : articles.filter((a) => a.category === selectedCategory)
 
   return (
     <div className="min-h-screen bg-[#f8f9fb] flex flex-col font-sans text-gray-800">
@@ -81,10 +118,10 @@ export default function BlogPage() {
             Blog &amp; Insights
           </span>
           <h1 className="text-3xl sm:text-4xl font-extrabold text-gray-900 tracking-tight m-0">
-            Device Care Guides, News &amp; Industry Updates
+            {heading}
           </h1>
           <p className="text-sm sm:text-base text-gray-500 max-w-2xl mx-auto">
-            Knowledge-sharing articles on smartphone protection, retail trends, and updates from the ApexGuard team.
+            {subheading}
           </p>
         </div>
       </section>
@@ -93,7 +130,7 @@ export default function BlogPage() {
       <main className="flex-1 max-w-[1140px] w-full mx-auto px-6 py-12 space-y-8">
         {/* Category Filters */}
         <div className="flex flex-wrap items-center justify-center gap-2">
-          {CATEGORIES.map((cat) => (
+          {categories.map((cat) => (
             <button
               key={cat}
               type="button"
@@ -175,7 +212,10 @@ export default function BlogPage() {
               {activeArticle.title}
             </h2>
             <div className="space-y-3 text-sm text-gray-600 leading-relaxed">
-              {activeArticle.content.map((para, idx) => (
+              {(Array.isArray(activeArticle.content)
+                ? activeArticle.content
+                : [String(activeArticle.content || '')]
+              ).map((para, idx) => (
                 <p key={idx} className="m-0">
                   {para}
                 </p>

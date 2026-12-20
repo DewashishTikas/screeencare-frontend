@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import { motion, AnimatePresence } from 'motion/react'
+import { fetchCmsSection } from '../_lib/cmsApi'
 
 export const TESTIMONIALS_DATA = [
   {
@@ -78,12 +79,39 @@ function getInitials(name) {
 }
 
 export default function TestimonialsMarquee() {
+  const [items, setItems] = useState(TESTIMONIALS_DATA)
+  const [heading, setHeading] = useState('Trusted by Smartphone Users Across India')
   const [activeIndex, setActiveIndex] = useState(0)
   const [direction, setDirection] = useState(1)
   const [isPaused, setIsPaused] = useState(false)
 
-  const total = TESTIMONIALS_DATA.length
-  const current = TESTIMONIALS_DATA[activeIndex]
+  useEffect(() => {
+    let active = true
+    fetchCmsSection('testimonials', null).then((data) => {
+      if (!active || !data) return
+      if (data.heading) setHeading(data.heading)
+      if (Array.isArray(data.items) && data.items.length > 0) {
+        setItems(
+          data.items.map((t, i) => ({
+            id: t.id || i + 1,
+            name: t.name || 'Customer',
+            city: t.city || t.role || 'India',
+            type: t.type || t.tag || 'Verified Review',
+            rating: Number(t.rating) || 5,
+            product: t.product || '',
+            quote: t.quote || '',
+          }))
+        )
+        setActiveIndex(0)
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const total = items.length
+  const current = items[activeIndex % total] || items[0]
 
   const handleNext = useCallback(() => {
     setDirection(1)
@@ -110,7 +138,7 @@ export default function TestimonialsMarquee() {
               Customer Stories
             </span>
             <h2 className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight m-0">
-              Trusted by Smartphone Users Across India
+              {heading}
             </h2>
           </div>
           <Link
@@ -169,7 +197,7 @@ export default function TestimonialsMarquee() {
                 <div className="space-y-0.5">
                   <div className="text-sm font-semibold text-white">{current.name}</div>
                   <div className="text-xs text-blue-100/80">
-                    {current.city} · {current.product}
+                    {current.city}{current.product ? ` · ${current.product}` : ''}
                   </div>
                 </div>
               </motion.div>

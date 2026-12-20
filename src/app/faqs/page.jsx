@@ -1,8 +1,9 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import Footer from '../_components/Footer'
+import { fetchCmsSection } from '../_lib/cmsApi'
 
 const FAQ_SECTIONS = [
   {
@@ -90,7 +91,38 @@ const FAQ_SECTIONS = [
 ]
 
 export default function FaqsPage() {
+  const [sections, setSections] = useState(FAQ_SECTIONS)
+  const [heading, setHeading] = useState('Frequently Asked Questions')
+  const [subheading, setSubheading] = useState(
+    'Everything you need to know about ApexGuard products, doorstep delivery, bulk business orders, and technician installation.'
+  )
   const [openIds, setOpenIds] = useState(() => new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]))
+
+  useEffect(() => {
+    let active = true
+    fetchCmsSection('faqs', null).then((data) => {
+      if (!active || !data) return
+      if (data.heading) setHeading(data.heading)
+      if (data.subheading) setSubheading(data.subheading)
+      if (Array.isArray(data.categories) && data.categories.length > 0) {
+        const mapped = data.categories.map((cat) => ({
+          category: cat.title || cat.category || 'General',
+          items: (cat.items || []).map((q, idx) => ({
+            id: q.id || `${cat.id}-${idx}`,
+            question: q.question || '',
+            answer: q.answer || '',
+            cta: q.cta || null,
+          })),
+        }))
+        setSections(mapped)
+        const allIds = mapped.flatMap((s) => s.items.map((i) => i.id))
+        setOpenIds(new Set(allIds))
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [])
 
   const toggleItem = (id) => {
     setOpenIds((prev) => {
@@ -110,17 +142,17 @@ export default function FaqsPage() {
             Help &amp; FAQs
           </span>
           <h1 className="text-3xl sm:text-4xl font-extrabold text-gray-900 tracking-tight m-0">
-            Frequently Asked Questions
+            {heading}
           </h1>
           <p className="text-sm sm:text-base text-gray-500 max-w-2xl mx-auto">
-            Everything you need to know about ApexGuard products, doorstep delivery, bulk business orders, and technician installation.
+            {subheading}
           </p>
         </div>
       </section>
 
       {/* FAQ Sections */}
       <main className="flex-1 max-w-[920px] w-full mx-auto px-6 py-12 space-y-10">
-        {FAQ_SECTIONS.map((section) => (
+        {sections.map((section) => (
           <section key={section.category} className="space-y-3.5">
             <h2 className="text-lg sm:text-xl font-extrabold text-gray-900 m-0 px-1">
               {section.category}
