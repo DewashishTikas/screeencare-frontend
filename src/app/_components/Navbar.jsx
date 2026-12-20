@@ -6,7 +6,20 @@ import Link from 'next/link'
 import { useRouter, usePathname } from 'next/navigation'
 import { useAuth } from '../_context/AuthContext'
 import { useCart } from '../_context/CartContext'
+import { getVendorPortalUrl } from '../_lib/vendorRouting'
 import Image from 'next/image'
+
+function getSubdomainPortalUrl(subdomain, localPath) {
+  if (typeof window === 'undefined') return localPath
+  const { protocol, hostname, port } = window.location
+  const portPart = port ? `:${port}` : ''
+  const lowerHost = hostname.toLowerCase()
+  if (lowerHost.startsWith(`${subdomain}.`)) return '/'
+  if (lowerHost === 'apexguard.cv' || lowerHost.endsWith('.apexguard.cv')) {
+    return `${protocol}//${subdomain}.apexguard.cv${portPart}/`
+  }
+  return localPath
+}
 
 export default function Navbar() {
   const router = useRouter()
@@ -234,6 +247,43 @@ export default function Navbar() {
 
                     {/* Links */}
                     <div className="py-1">
+                      {user.role === 'admin' && (
+                        <a
+                          href={getSubdomainPortalUrl('admin', '/admin')}
+                          onClick={() => setDropdownOpen(false)}
+                          className="flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-[#4361EE] hover:bg-blue-50/60 transition-colors no-underline"
+                        >
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-[#4361EE]">
+                            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                          </svg>
+                          <span>Admin Portal</span>
+                        </a>
+                      )}
+                      {(user.role === 'delivery_partner' || user.role === 'technician') && (
+                        <a
+                          href={getSubdomainPortalUrl('technician', '/technician')}
+                          onClick={() => setDropdownOpen(false)}
+                          className="flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-[#4361EE] hover:bg-blue-50/60 transition-colors no-underline"
+                        >
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-[#4361EE]">
+                            <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+                          </svg>
+                          <span>Technician Portal</span>
+                        </a>
+                      )}
+                      {(user.role === 'vendor' || user.role === 'business') && (
+                        <a
+                          href={getVendorPortalUrl('/dashboard')}
+                          onClick={() => setDropdownOpen(false)}
+                          className="flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-[#4361EE] hover:bg-blue-50/60 transition-colors no-underline"
+                        >
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-[#4361EE]">
+                            <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                            <polyline points="9 22 9 12 15 12 15 22" />
+                          </svg>
+                          <span>Vendor Portal</span>
+                        </a>
+                      )}
                       <Link
                         href="/track"
                         onClick={() => setDropdownOpen(false)}
@@ -366,6 +416,13 @@ export default function Navbar() {
                   About us
                 </Link>
                 <Link
+                  href="/pricing"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="px-3.5 py-2.5 rounded-xl text-sm font-semibold text-gray-700 hover:bg-gray-100 no-underline"
+                >
+                  Pricing
+                </Link>
+                <Link
                   href="/careers"
                   onClick={() => setMobileMenuOpen(false)}
                   className="px-3.5 py-2.5 rounded-xl text-sm font-semibold text-gray-700 hover:bg-gray-100 no-underline"
@@ -381,6 +438,33 @@ export default function Navbar() {
                 </Link>
                 {mounted && !loading && user && (
                   <>
+                    {user.role === 'admin' && (
+                      <a
+                        href={getSubdomainPortalUrl('admin', '/admin')}
+                        onClick={() => setMobileMenuOpen(false)}
+                        className="px-3.5 py-2.5 rounded-xl text-sm font-semibold text-[#4361EE] bg-blue-50/70 hover:bg-blue-100/70 no-underline"
+                      >
+                        Admin Portal
+                      </a>
+                    )}
+                    {(user.role === 'delivery_partner' || user.role === 'technician') && (
+                      <a
+                        href={getSubdomainPortalUrl('technician', '/technician')}
+                        onClick={() => setMobileMenuOpen(false)}
+                        className="px-3.5 py-2.5 rounded-xl text-sm font-semibold text-[#4361EE] bg-blue-50/70 hover:bg-blue-100/70 no-underline"
+                      >
+                        Technician Portal
+                      </a>
+                    )}
+                    {(user.role === 'vendor' || user.role === 'business') && (
+                      <a
+                        href={getVendorPortalUrl('/dashboard')}
+                        onClick={() => setMobileMenuOpen(false)}
+                        className="px-3.5 py-2.5 rounded-xl text-sm font-semibold text-[#4361EE] bg-blue-50/70 hover:bg-blue-100/70 no-underline"
+                      >
+                        Vendor Portal
+                      </a>
+                    )}
                     <Link
                       href="/track"
                       onClick={() => setMobileMenuOpen(false)}

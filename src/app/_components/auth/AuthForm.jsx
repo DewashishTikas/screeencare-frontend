@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import GoogleButton from '../GoogleButton'
 import { useAuth } from '../../_context/AuthContext'
+import { getVendorPortalUrl } from '../../_lib/vendorRouting'
 
 function formatAuthError(payload, fallback) {
   if (!payload) return fallback
@@ -98,10 +99,16 @@ export default function AuthForm({ mode = 'signup' }) {
                         ? '/admin'
                         : authUser?.role === 'technician'
                           ? '/technician'
-                          : '/'
+                          : authUser?.role === 'vendor'
+                            ? getVendorPortalUrl('/dashboard')
+                            : '/'
                     setTimeout(() => {
-                      router.push(target)
-                      router.refresh()
+                      if (typeof target === 'string' && (target.startsWith('http://') || target.startsWith('https://'))) {
+                        window.location.href = target
+                      } else {
+                        router.push(target)
+                        router.refresh()
+                      }
                     }, 800)
                   } else {
                     setErrorMessage(data?.error || 'Google sign-in failed.')
@@ -208,15 +215,23 @@ export default function AuthForm({ mode = 'signup' }) {
         if (res.status === 200 || res.status === 201) {
           const authUser = await checkAuth()
           setSuccessMessage('Signed in successfully! Redirecting...')
-          const fallbackTarget = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('redirect') || '/' : '/'
+          const rawRedirect = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('redirect') || '/' : '/'
           const target =
             authUser?.role === 'admin'
               ? '/admin'
               : authUser?.role === 'technician'
                 ? '/technician'
-                : fallbackTarget
+                : authUser?.role === 'vendor' && rawRedirect === '/'
+                  ? getVendorPortalUrl('/dashboard')
+                  : rawRedirect === 'vendor'
+                    ? getVendorPortalUrl('/')
+                    : rawRedirect
           setTimeout(() => {
-            router.push(target)
+            if (typeof target === 'string' && (target.startsWith('http://') || target.startsWith('https://'))) {
+              window.location.href = target
+            } else {
+              router.push(target)
+            }
             setPassword("")
             setEmail("")
           }, 800)
@@ -282,16 +297,24 @@ export default function AuthForm({ mode = 'signup' }) {
       cleanup()
       const authUser = await checkAuth()
       setSuccessMessage('Signed in with Google successfully! Redirecting...')
-      const fallbackTarget = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('redirect') || '/' : '/'
+      const rawRedirect = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('redirect') || '/' : '/'
       const target =
         authUser?.role === 'admin'
           ? '/admin'
           : authUser?.role === 'technician'
             ? '/technician'
-            : fallbackTarget
+            : authUser?.role === 'vendor' && rawRedirect === '/'
+              ? getVendorPortalUrl('/dashboard')
+              : rawRedirect === 'vendor'
+                ? getVendorPortalUrl('/')
+                : rawRedirect
       setTimeout(() => {
-        router.push(target)
-        router.refresh()
+        if (typeof target === 'string' && (target.startsWith('http://') || target.startsWith('https://'))) {
+          window.location.href = target
+        } else {
+          router.push(target)
+          router.refresh()
+        }
       }, 700)
     }
 

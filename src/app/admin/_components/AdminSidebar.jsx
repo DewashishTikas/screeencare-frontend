@@ -4,11 +4,12 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { usePathname, useRouter } from 'next/navigation'
 import { useAuth } from '../../_context/AuthContext'
+import { adminHref, useIsAdminSubdomain } from '../_lib/adminPaths'
 
 const navItems = [
   {
     label: 'Overview',
-    href: '/admin',
+    href: '/',
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <rect x="3" y="3" width="7" height="7" rx="1" />
@@ -20,7 +21,7 @@ const navItems = [
   },
   {
     label: 'Bookings',
-    href: '/admin/bookings',
+    href: '/bookings',
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <rect x="3" y="4" width="18" height="18" rx="2" />
@@ -32,7 +33,7 @@ const navItems = [
   },
   {
     label: 'Technicians',
-    href: '/admin/technicians',
+    href: '/technicians',
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
@@ -43,8 +44,18 @@ const navItems = [
     ),
   },
   {
+    label: 'Vendors',
+    href: '/vendors',
+    icon: (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="2" y="7" width="20" height="14" rx="2" ry="2" />
+        <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
+      </svg>
+    ),
+  },
+  {
     label: 'Catalog',
-    href: '/admin/catalog',
+    href: '/catalog',
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
@@ -54,7 +65,7 @@ const navItems = [
   },
   {
     label: 'Inventory',
-    href: '/admin/inventory',
+    href: '/inventory',
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
@@ -65,7 +76,7 @@ const navItems = [
   },
   {
     label: 'Offers',
-    href: '/admin/offers',
+    href: '/offers',
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <polyline points="20 12 20 22 4 22 4 12" />
@@ -77,8 +88,20 @@ const navItems = [
     ),
   },
   {
+    label: 'B2B Shipping',
+    href: '/shipping',
+    icon: (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="1" y="3" width="15" height="13" />
+        <polygon points="16 8 20 8 23 11 23 16 16 16 16 8" />
+        <circle cx="5.5" cy="18.5" r="2.5" />
+        <circle cx="18.5" cy="18.5" r="2.5" />
+      </svg>
+    ),
+  },
+  {
     label: 'CMS & Content',
-    href: '/admin/cms',
+    href: '/cms',
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
@@ -96,16 +119,17 @@ export default function AdminSidebar() {
   const pathname = usePathname()
   const router = useRouter()
   const { logout } = useAuth()
+  const isAdminSub = useIsAdminSubdomain()
 
   const handleSignOut = async () => {
     await logout()
-    router.push('/login?next=/admin')
+    router.push(`/login?next=${encodeURIComponent(adminHref('/', isAdminSub))}`)
   }
 
   return (
     <aside className="sticky top-0 h-screen w-56 bg-white border-r border-gray-200 flex flex-col py-6 px-3 shrink-0 overflow-y-auto">
       {/* Brand */}
-      <Link href="/admin" className="flex items-center gap-2.5 px-3 mb-8 no-underline">
+      <Link href={adminHref('/', isAdminSub)} className="flex items-center gap-2.5 px-3 mb-8 no-underline">
         <Image
           src="/logo.webp"
           alt="Apexguard"
@@ -122,15 +146,16 @@ export default function AdminSidebar() {
       {/* Navigation */}
       <nav className="flex flex-col gap-1">
         {navItems.map((item) => {
+          const targetHref = adminHref(item.href, isAdminSub)
           const isActive =
-            item.href === '/admin'
-              ? pathname === '/admin'
-              : pathname.startsWith(item.href)
+            item.href === '/'
+              ? pathname === '/' || pathname === '/admin'
+              : pathname.startsWith(item.href) || pathname.startsWith(`/admin${item.href}`)
 
           return (
             <Link
               key={item.href}
-              href={item.href}
+              href={targetHref}
               className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors no-underline ${
                 isActive
                   ? 'bg-[#4361EE] text-white shadow-sm'

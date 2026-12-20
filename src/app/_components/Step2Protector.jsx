@@ -375,6 +375,7 @@ export default function Step2Protector({
           categoryName:
             item.categoryId?.name ||
             (isFlip ? 'Flip Cover' : 'Tempered Glass'),
+          vendorName: item.vendorId?.businessName || item.vendorName || null,
           specifications: item.specifications || {},
           features: itemFeatures,
           rating: item.rating || { average: 4.8, count: 0 },
@@ -544,6 +545,14 @@ export default function Step2Protector({
         <p className="text-base sm:text-lg text-gray-600 font-normal">
           Showing verified compatible accessories fetched directly for your {currentPhoneName}.
         </p>
+        <div className="mt-4 inline-flex items-center gap-2 rounded-xl border border-[#2563EB]/25 bg-[#DBEAFE]/70 px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#102A56]">
+          <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#2563EB] text-[10px] font-bold text-white">
+            ★
+          </span>
+          <span>
+            Buy any Tempered Glass + Flip Cover together and get a FREE Decorate Me Sticker Kit!
+          </span>
+        </div>
       </div>
 
       {/* ── Error Banner ── */}
@@ -741,9 +750,16 @@ export default function Step2Protector({
 
                     {/* Product Heading & Description */}
                     <div className="flex-1 min-w-0">
-                      <h3 className="text-xl sm:text-2xl font-extrabold text-gray-900 mb-1.5 leading-snug font-heading group-hover:text-[#4361EE] transition-colors">
-                        {item.name}
-                      </h3>
+                      <div className="flex flex-wrap items-center gap-2.5 mb-1.5">
+                        <h3 className="text-xl sm:text-2xl font-extrabold text-gray-900 leading-snug font-heading group-hover:text-[#4361EE] transition-colors">
+                          {item.name}
+                        </h3>
+                        {item.vendorName && (
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-[#2563EB] border border-blue-200">
+                            Sold by {item.vendorName}
+                          </span>
+                        )}
+                      </div>
 
                       <p className="text-sm sm:text-base text-gray-600 mb-3 leading-relaxed">
                         {item.description}

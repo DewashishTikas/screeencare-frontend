@@ -24,7 +24,7 @@ function CartPageContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const { user, loading: authLoading } = useAuth()
-  const { items, itemCount, subtotal, freeSticker, loading: cartLoading, setCartCustomerType, updateQuantity, removeItem, clearCart, refreshCart } = useCart()
+  const { items, itemCount, subtotal, freeSticker, promotionalOffer, loading: cartLoading, setCartCustomerType, updateQuantity, removeItem, clearCart, refreshCart } = useCart()
 
   const [step, setStep] = useState(1) // 1: Cart, 2: Address, 3: Time & Payment, 4: Overview, 5: Confirmation
   const [customerType, setCustomerType] = useState('consumer') // 'consumer' | 'business'
@@ -944,6 +944,56 @@ function CartPageContent() {
                       </div>
                     )}
 
+                    {customerType !== 'business' && promotionalOffer?.exhausted && (
+                      <div className="rounded-2xl border border-slate-200 bg-slate-50 px-5 py-4 text-xs sm:text-sm font-semibold text-[#102A56]">
+                        Thank you! All 10 free sticker kits have been claimed.
+                      </div>
+                    )}
+
+                    {customerType !== 'business' && promotionalOffer?.eligible && (
+                      <div className="rounded-3xl border border-[#2563EB]/30 bg-[#DBEAFE]/45 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="inline-block text-[10px] font-bold uppercase tracking-wider text-white bg-[#2563EB] px-2.5 py-0.5 rounded-full">
+                              First 10 Customers Offer
+                            </span>
+                            <span className="text-xs font-semibold text-[#102A56]">
+                              {promotionalOffer.remainingSlots} of {promotionalOffer.totalAllocation} slots remaining
+                            </span>
+                          </div>
+                          <h3 className="text-sm sm:text-base font-extrabold text-[#102A56] m-0">
+                            Decorate Me Sticker Kit (Complimentary)
+                          </h3>
+                          <p className="text-xs text-slate-600 m-0">
+                            Automatically unlocked with your Tempered Glass + Flip Cover bundle. Quantity: 1 (Max 1 per order).
+                          </p>
+                        </div>
+                        <div className="text-left sm:text-right shrink-0">
+                          <span className="text-lg font-extrabold text-[#2563EB]">FREE</span>
+                          <span className="block text-[11px] font-semibold text-[#102A56]">₹0 payable</span>
+                        </div>
+                      </div>
+                    )}
+
+                    {customerType !== 'business' &&
+                      !promotionalOffer?.eligible &&
+                      !promotionalOffer?.exhausted &&
+                      !promotionalOffer?.alreadyClaimed &&
+                      promotionalOffer?.isActive &&
+                      promotionalOffer?.missingCategory && (
+                        <div className="rounded-2xl border border-[#2563EB]/25 bg-[#DBEAFE]/50 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <p className="text-xs sm:text-sm font-semibold text-[#102A56] m-0">
+                            Add any <strong>{promotionalOffer.missingCategory}</strong> to unlock your FREE Decorate Me Sticker Kit! ({promotionalOffer.remainingSlots} of {promotionalOffer.totalAllocation} left)
+                          </p>
+                          <Link
+                            href="/book"
+                            className="shrink-0 rounded-xl bg-[#2563EB] px-4 py-2 text-xs font-bold text-white no-underline hover:bg-[#1d4ed8]"
+                          >
+                            Add {promotionalOffer.missingCategory} →
+                          </Link>
+                        </div>
+                      )}
+
                     {customerType !== 'business' && !freeSticker?.stickerId && isOfferOn && hasQualifyingCartItem && (
                       <div className="bg-gradient-to-r from-purple-50 to-blue-50 rounded-3xl border border-purple-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                         <div>
@@ -985,6 +1035,12 @@ function CartPageContent() {
                             {deliveryFee === 0 ? 'FREE' : `₹${deliveryFee}`}
                           </span>
                         </div>
+                        {customerType !== 'business' && promotionalOffer?.eligible && (
+                          <div className="flex justify-between text-[#2563EB] font-bold">
+                            <span>Decorate Me Sticker Kit</span>
+                            <span>FREE (₹0)</span>
+                          </div>
+                        )}
                       </div>
                       <div className="border-t border-gray-200 pt-3 flex justify-between items-baseline">
                         <span className="font-extrabold text-gray-900">Estimated Total</span>

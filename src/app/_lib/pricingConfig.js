@@ -1,149 +1,152 @@
 /**
- * Central Vendor Pricing Configuration for ApexGuard.
- * Update placeholder prices, discount percentage, and plan features here.
+ * Central Supplier Subscription Configuration for ApexGuard.
+ * Proposed launch prices — GST and applicable taxes handled separately.
+ * Platform subscription is separate from wholesale procurement pricing.
  */
 
 export const BILLING_CONFIG = {
   currencySymbol: '₹',
-  yearlyDiscountPercent: 10,
-  yearlyBadgeText: 'Save 10%',
+  yearlyDiscountPercent: 20,
+  yearlyBadgeText: 'Save 20%',
 };
 
 export const VENDOR_PLANS = [
   {
-    id: 'basic',
-    eyebrow: 'Basic',
-    name: 'BASIC',
-    displayName: 'Basic',
-    description: 'For small retailers',
-    monthlyPrice: 999, // Placeholder price — replace with final commercial pricing
+    id: 'starter',
+    slug: 'starter',
+    eyebrow: 'Entry level',
+    name: 'STARTER',
+    displayName: 'Starter',
+    description: 'For small suppliers getting started.',
+    monthlyPrice: 499,
+    yearlyPrice: 4790,
     isCustomPricing: false,
     popular: false,
     ctaLabel: 'Buy Now',
-    ctaHref: '/signup?redirect=/business&plan=basic',
-    subNote: 'Flexible monthly or annual billing',
+    ctaHref: '/signup?redirect=vendor&plan=starter',
+    subNote: 'Proposed launch price • GST extra',
     features: [
-      'Access to wholesale product catalogue',
-      'Standard wholesale pricing',
-      'Up to 50 units per order',
-      'Order tracking and history',
-      'Basic customer support',
+      'Up to 50 product listings',
+      'Standard product approval',
+      'Basic inventory dashboard',
+      'Supply order notifications',
+      'Basic sales and supply reports',
+      'Standard supplier support',
     ],
   },
   {
     id: 'growth',
+    slug: 'growth',
     eyebrow: 'Recommended',
     name: 'GROWTH',
     displayName: 'Growth',
-    description: 'For growing retailers',
-    monthlyPrice: 2499, // Placeholder price — replace with final commercial pricing
+    description: 'For growing suppliers with larger catalogues.',
+    monthlyPrice: 999,
+    yearlyPrice: 9590,
     isCustomPricing: false,
     popular: true,
-    popularLabel: 'Most Popular',
+    popularLabel: 'Recommended',
     ctaLabel: 'Buy Now',
-    ctaHref: '/signup?redirect=/business&plan=growth',
-    subNote: 'Built for multi-model retail storefronts',
+    ctaHref: '/signup?redirect=vendor&plan=growth',
+    subNote: 'Proposed launch price • GST extra',
     features: [
-      'Everything in Basic',
-      'Up to 200 units per order',
-      'Priority order processing',
-      'Priority customer support',
-      'Business purchase analytics',
+      'Up to 200 product listings',
+      'Priority product approval',
+      'Advanced inventory management',
+      'Supply order tracking',
+      'Advanced business analytics',
+      'Product performance reports',
+      'Priority supplier support',
     ],
   },
   {
-    id: 'enterprise',
+    id: 'premium',
+    slug: 'premium',
     eyebrow: 'Advanced',
-    name: 'ENTERPRISE',
-    displayName: 'Enterprise',
-    description: 'For distributors and large retailers',
-    monthlyPrice: 5999, // Placeholder starting price — replace with final commercial pricing
+    name: 'PREMIUM',
+    displayName: 'Premium',
+    description: 'For large-scale suppliers and distributors.',
+    monthlyPrice: 1999,
+    yearlyPrice: 19190,
     isCustomPricing: false,
-    isEnterprise: true,
+    isEnterprise: false,
     popular: false,
     ctaLabel: 'Buy Now',
-    ctaHref: '#enterprise-enquiry',
-    subNote: 'Custom supply & volume agreements available',
+    ctaHref: '/signup?redirect=vendor&plan=premium',
+    subNote: 'Proposed launch price • GST extra',
     features: [
-      'Everything in Growth',
+      'Up to 500 product listings',
+      'Priority product approval',
+      'Advanced inventory and supply management',
+      'Detailed procurement analytics',
       'Dedicated account manager',
-      'Custom bulk-order quotations',
-      'Priority fulfilment',
-      'Exclusive business offers',
-      'Advanced purchase reports',
+      'Priority support',
+      'Business performance reports',
+      'Early access to new supplier features',
     ],
   },
 ];
 
-export const WHY_PARTNER_ITEMS = [
+export const FEATURE_COMPARISON_ROWS = [
+  { feature: 'Product listings', starter: '50', growth: '200', premium: '500' },
+  { feature: 'Product images', starter: '5/product', growth: '10/product', premium: '15/product' },
+  { feature: 'Inventory management', starter: 'Basic', growth: 'Advanced', premium: 'Advanced' },
+  { feature: 'Order management', starter: 'Yes', growth: 'Yes', premium: 'Yes' },
+  { feature: 'Analytics', starter: 'Basic', growth: 'Advanced', premium: 'Detailed' },
+  { feature: 'Supply reports', starter: 'Monthly', growth: 'Weekly', premium: 'Detailed' },
+  { feature: 'Product approval', starter: 'Standard', growth: 'Priority', premium: 'Priority' },
+  { feature: 'Support', starter: 'Standard', growth: 'Priority', premium: 'Dedicated' },
+  { feature: 'Account manager', starter: 'No', growth: 'No', premium: 'Yes' },
+];
+
+export const SUBSCRIPTION_STEPS = [
   {
-    id: 'supply',
-    title: 'Reliable product supply.',
-    description:
-      'Consistent inventory availability for fast-moving tempered glass, flip covers, and accessories.',
+    step: '01',
+    title: 'Select plan',
+    description: 'Choose Starter, Growth, or Premium with monthly or 20% off annual billing.',
   },
   {
-    id: 'rates',
-    title: 'Competitive wholesale rates.',
-    description:
-      'Structured B2B pricing tiers designed to protect retailer margins across everyday and flagship SKUs.',
+    step: '02',
+    title: 'Pay',
+    description: 'Complete secure Razorpay checkout with backend signature verification.',
   },
   {
-    id: 'models',
-    title: 'Multiple smartphone models.',
-    description:
-      'Model-matched catalog coverage across major smartphone brands so you order exact-fit stock.',
-  },
-  {
-    id: 'ordering',
-    title: 'Simplified bulk ordering.',
-    description:
-      'Add mixed products and multiple phone models in one streamlined business checkout flow.',
-  },
-  {
-    id: 'support',
-    title: 'Business-focused support.',
-    description:
-      'Responsive assistance for bulk order tracking, GST invoicing, and account onboarding.',
+    step: '03',
+    title: 'Activate',
+    description: 'Unlock your supplier catalogue limits, analytics, and procurement tools.',
   },
 ];
 
 export const PRICING_FAQS = [
   {
-    id: 'change-plan',
-    question: 'Can I change my plan later?',
+    id: 'renewal',
+    question: 'How does subscription renewal work?',
     answer:
-      'Yes. You can upgrade or switch your vendor partnership tier as your store volume grows from your business account.',
+      'Subscriptions renew automatically at the end of your monthly or annual billing cycle via Razorpay. If a renewal payment fails, your account enters a grace state (past_due) until payment is completed.',
   },
   {
-    id: 'switch-billing',
-    question: 'Can I switch from monthly to yearly?',
+    id: 'cancellation',
+    question: 'Can I cancel my subscription anytime?',
     answer:
-      'Yes. You can move from monthly billing to an annual plan at any time to lock in the 10% yearly discount.',
+      'Yes. When you cancel, your subscription stays active until the end of your current paid-through period (cancelAtPeriodEnd), after which paid supplier features are restricted.',
   },
   {
-    id: 'wholesale-included',
-    question: 'Are wholesale product prices included in the subscription?',
+    id: 'upgrades',
+    question: 'Can I upgrade my plan as my catalogue grows?',
     answer:
-      'Your partnership plan unlocks access to ApexGuard wholesale pricing tiers and business ordering tools. Product stock ordered is billed separately per purchase.',
+      'Yes. You can upgrade from Starter to Growth or Premium anytime to unlock higher product listing limits, more images per product, and priority product approval.',
   },
   {
-    id: 'mixed-products',
-    question: 'Can I order mixed products?',
+    id: 'refunds',
+    question: 'What is the refund policy for subscriptions?',
     answer:
-      'Yes. Growth and Enterprise partners can combine tempered glass, flip covers, and multiple smartphone models in a single bulk order.',
+      'Subscription fees cover platform tools and supplier capacity for the active billing period. Unused periods are not automatically refunded unless eligible under our Return & Refund Policy.',
   },
   {
-    id: 'enterprise-pricing',
-    question: 'How does enterprise pricing work?',
+    id: 'procurement-vs-sub',
+    question: 'How is this different from wholesale procurement pricing?',
     answer:
-      'Enterprise plans include custom bulk-order quotations, negotiated supply terms, and dedicated account management tailored to your distribution volume.',
-  },
-  {
-    id: 'cancel-subscription',
-    question: 'Can I cancel my subscription?',
-    answer:
-      'Yes. You can cancel your subscription renewal anytime without hidden lock-in penalties.',
+      'Your subscription pays for ApexGuard platform tools, catalogue capacity, analytics, and support. Wholesale procurement pricing (including bulk-order unit tiers) is negotiated and billed separately.',
   },
 ];
 
@@ -153,10 +156,13 @@ export const PRICING_FAQS = [
 export function getPlanPricingDisplay(plan, billingCycle = 'monthly') {
   const { currencySymbol, yearlyDiscountPercent } = BILLING_CONFIG;
   const baseMonthly = Number(plan.monthlyPrice) || 0;
+  const explicitYearly = Number(plan.yearlyPrice);
 
   if (billingCycle === 'yearly') {
-    const annualFull = baseMonthly * 12;
-    const annualDiscounted = Math.round(annualFull * (1 - yearlyDiscountPercent / 100));
+    const annualDiscounted =
+      explicitYearly > 0
+        ? explicitYearly
+        : Math.round(baseMonthly * 12 * (1 - yearlyDiscountPercent / 100));
     const monthlyEquivalent = Math.round(annualDiscounted / 12);
     return {
       primaryPrice: `${currencySymbol}${annualDiscounted.toLocaleString('en-IN')}`,

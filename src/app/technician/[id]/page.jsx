@@ -165,7 +165,7 @@ function TechnicianJobDetailsContent({ params }) {
       <div className="min-h-screen flex flex-col items-center justify-center p-6 text-center space-y-4">
         <h1 className="text-lg font-bold text-gray-900">Technician Sign In Required</h1>
         <Link
-          href={`/login?next=/technician/${jobId}`}
+          href={`/login?next=/${jobId}`}
           className="px-5 py-2.5 rounded-xl bg-[#4361EE] text-white text-sm font-bold no-underline"
         >
           Sign In
@@ -179,7 +179,7 @@ function TechnicianJobDetailsContent({ params }) {
       <div className="p-6 text-center space-y-4">
         <p className="text-sm text-red-600 font-semibold">{error || 'Job not found'}</p>
         <Link
-          href="/technician"
+          href="/"
           className="inline-block px-4 py-2 rounded-xl bg-gray-100 text-gray-800 text-xs font-bold no-underline"
         >
           ← Back to My Jobs
@@ -199,7 +199,7 @@ function TechnicianJobDetailsContent({ params }) {
       <header className="bg-white border-b border-gray-100 px-4 py-3.5 flex items-center justify-between sticky top-0 z-30">
         <button
           type="button"
-          onClick={() => router.push('/technician')}
+          onClick={() => router.push('/')}
           className="text-xs font-bold text-gray-700 hover:text-[#4361EE] bg-transparent border-none cursor-pointer p-0"
         >
           ← My Jobs
@@ -433,7 +433,7 @@ function TechnicianJobDetailsContent({ params }) {
               Installation &amp; Delivery Completed!
             </div>
             <Link
-              href="/technician"
+              href="/"
               className="inline-block mt-2 px-5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold no-underline"
             >
               Back to My Jobs

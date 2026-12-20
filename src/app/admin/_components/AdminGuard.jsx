@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '../../_context/AuthContext';
+import { adminHref, isAdminSubdomainHost } from '../_lib/adminPaths';
 
 export default function AdminGuard({ children }) {
   const { user, loading } = useAuth();
@@ -11,7 +12,8 @@ export default function AdminGuard({ children }) {
 
   useEffect(() => {
     if (!loading && !user) {
-      router.replace('/login?redirect=/admin');
+      const redirectTarget = adminHref('/', isAdminSubdomainHost());
+      router.replace(`/login?redirect=${encodeURIComponent(redirectTarget)}`);
     }
   }, [loading, user, router]);
 

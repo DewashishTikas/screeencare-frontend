@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { adminFetch } from './_lib/adminApi';
+import { adminHref, useIsAdminSubdomain } from './_lib/adminPaths';
 
 const accentStyles = {
   blue: {
@@ -42,7 +43,9 @@ const statusBadgeMap = {
 };
 
 export default function AdminOverviewPage() {
+  const isAdminSub = useIsAdminSubdomain();
   const [overview, setOverview] = useState(null);
+  const [firstTenSummary, setFirstTenSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [mounted, setMounted] = useState(false);
@@ -51,8 +54,12 @@ export default function AdminOverviewPage() {
     try {
       setLoading(true);
       setError('');
-      const res = await adminFetch('/admin/overview');
+      const [res, offerRes] = await Promise.all([
+        adminFetch('/admin/overview'),
+        adminFetch('/admin/offers/first-ten-summary').catch(() => null),
+      ]);
       setOverview(res.data);
+      if (offerRes?.offer) setFirstTenSummary(offerRes);
       setTimeout(() => setMounted(true), 60);
     } catch (err) {
       setError(err.message || 'Failed to load dashboard overview');
@@ -160,7 +167,7 @@ export default function AdminOverviewPage() {
     {
       title: 'Assign technicians',
       description: `${kpis.unassignedCount} bookings awaiting`,
-      href: '/admin/bookings',
+      href: adminHref('/bookings', isAdminSub),
       color: 'text-[#4361EE]',
       bg: 'bg-[#4361EE]/10',
       icon: (
@@ -172,7 +179,7 @@ export default function AdminOverviewPage() {
     {
       title: 'Low stock alert',
       description: `${kpis.lowStockCount} SKUs below threshold`,
-      href: '/admin/inventory',
+      href: adminHref('/inventory', isAdminSub),
       color: 'text-red-600',
       bg: 'bg-red-50',
       icon: (
@@ -184,7 +191,7 @@ export default function AdminOverviewPage() {
     {
       title: 'Manage catalog',
       description: 'Add phones & protector SKUs',
-      href: '/admin/catalog',
+      href: adminHref('/catalog', isAdminSub),
       color: 'text-amber-600',
       bg: 'bg-amber-50',
       icon: (
@@ -252,6 +259,69 @@ export default function AdminOverviewPage() {
         })}
       </div>
 
+      {/* First 10 Customers Free Sticker Offer Monitor */}
+      {firstTenSummary?.offer && (
+        <div className="rounded-xl border border-[#2563EB]/25 bg-white p-5 shadow-2xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="inline-block rounded-full bg-[#DBEAFE] px-2.5 py-0.5 text-[11px] font-bold text-[#102A56]">
+                  First 10 Customers Offer
+                </span>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                    firstTenSummary.offer.isActive
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  {firstTenSummary.offer.isActive ? 'ACTIVE' : 'PAUSED / COMPLETED'}
+                </span>
+              </div>
+              <h2 className="text-base font-bold text-[#102A56] mt-1">
+                {firstTenSummary.offer.name}
+              </h2>
+            </div>
+            <Link
+              href={adminHref('/offers', isAdminSub)}
+              className="text-xs font-bold text-[#2563EB] hover:underline no-underline"
+            >
+              Manage Offer &amp; Claims →
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 text-xs">
+            <div className="rounded-lg bg-[#F1F5F9] p-3">
+              <span className="text-gray-500 block">Total Allocation</span>
+              <strong className="text-base text-[#102A56]">{firstTenSummary.offer.totalAllocation}</strong>
+            </div>
+            <div className="rounded-lg bg-[#F1F5F9] p-3">
+              <span className="text-gray-500 block">Successfully Claimed</span>
+              <strong className="text-base text-emerald-700">{firstTenSummary.offer.claimedCount}</strong>
+            </div>
+            <div className="rounded-lg bg-[#F1F5F9] p-3">
+              <span className="text-gray-500 block">Remaining Slots</span>
+              <strong className="text-base text-[#2563EB]">{firstTenSummary.offer.remainingSlots}</strong>
+            </div>
+            <div className="rounded-lg bg-[#F1F5F9] p-3">
+              <span className="text-gray-500 block">Pending Reservations</span>
+              <strong className="text-base text-amber-600">{firstTenSummary.offer.reservedCount}</strong>
+            </div>
+
+            <div className="rounded-lg bg-[#F1F5F9] p-3">
+              <span className="text-gray-500 block">Stickers Fulfilled</span>
+              <strong className="text-base text-emerald-700">{firstTenSummary.offer.fulfilledCount}</strong>
+            </div>
+          </div>
+
+          {firstTenSummary.offer.insufficientInventoryWarning && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-800">
+              ⚠️ Sticker inventory is lower than remaining offer slots. Replenish promotional sticker stock in Offers.
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Analytics Section */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Booking Trends */}
@@ -317,7 +387,7 @@ export default function AdminOverviewPage() {
         <div className="lg:col-span-2 bg-white rounded-xl border border-gray-200 p-6">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-base font-semibold text-gray-900">Recent bookings</h2>
-            <Link href="/admin/bookings" className="text-xs font-medium text-[#4361EE] hover:underline no-underline">
+            <Link href={adminHref('/bookings', isAdminSub)} className="text-xs font-medium text-[#4361EE] hover:underline no-underline">
               View all
             </Link>
           </div>

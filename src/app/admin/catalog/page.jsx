@@ -50,6 +50,8 @@ export default function CatalogPage() {
   const [phones, setPhones] = useState([]);
   const [brands, setBrands] = useState([]);
   const [categories, setCategories] = useState([]);
+  const [vendors, setVendors] = useState([]);
+  const [selectedVendor, setSelectedVendor] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [actionMsg, setActionMsg] = useState('');
@@ -58,25 +60,6 @@ export default function CatalogPage() {
   const [expandedBrands, setExpandedBrands] = useState({});
   const [expandedModels, setExpandedModels] = useState({});
   const [brandSearch, setBrandSearch] = useState('');
-
-  // Modals
-  const [showAddProduct, setShowAddProduct] = useState(false);
-  const [newProduct, setNewProduct] = useState({
-    categoryId: '',
-    phoneModelId: '',
-    name: '',
-    sku: '',
-    price: '',
-    description: '',
-    image: '',
-    featuresText: '',
-    specificationsText: '',
-    finish: '',
-    theme: '',
-    kitItemsText: '',
-    initialQuantity: 15,
-    lowStockThreshold: 10,
-  });
 
   const [showAddModel, setShowAddModel] = useState(false);
   const [newModel, setNewModel] = useState({ brandId: '', name: '', image: '' });
@@ -97,6 +80,7 @@ export default function CatalogPage() {
       ]);
       setSummary(sumRes.data);
       setProducts(prodRes.data || []);
+      setVendors(prodRes.vendors || []);
       setPhones(phoneRes.data || []);
       setBrands(brandRes.data || []);
       setCategories(catRes.data || []);
@@ -117,13 +101,17 @@ export default function CatalogPage() {
     const productsByModel = new Map();
     const unmatched = [];
 
+    const filteredProducts = selectedVendor
+      ? products.filter((p) => String(p.vendorId?._id || p.vendorId || '') === selectedVendor)
+      : products;
+
     // Sort models by name length descending for accurate name/compatibility fallback matching
     const sortedModelsByLen = [...phones].sort(
       (a, b) => (b.name?.length || 0) - (a.name?.length || 0)
     );
     const modelIdSet = new Set(phones.map((m) => String(m._id)));
 
-    products.forEach((p) => {
+    filteredProducts.forEach((p) => {
       let mId = p.phoneModelId?._id || p.phoneModelId;
       mId = mId ? String(mId) : '';
 
@@ -245,123 +233,19 @@ export default function CatalogPage() {
       .join('\n');
   };
 
-  const openAddProductForModel = (model, typeHint) => {
-    const matchingCat = categories.find((c) => {
-      const n = (c.name || '').toLowerCase();
-      if (typeHint === 'decorate') {
-        return n.includes('decorate') || n.includes('kit') || c._id === '6b10f01d44e87755d2245207';
-      }
-      if (typeHint === 'flip') return n.includes('flip');
-      return n.includes('glass') || n.includes('tempered');
-    });
-    const cleanModelSlug = (model.name || 'MODEL').replace(/[^A-Za-z0-9]/g, '-').toUpperCase();
-    const prefix = typeHint === 'decorate' ? 'DMK' : typeHint === 'flip' ? 'FC' : 'TG';
-    const defaultName =
-      typeHint === 'decorate'
-        ? `Decorate Me Kit for ${model.name}`
-        : typeHint === 'flip'
-          ? `Flip Cover Case for ${model.name}`
-          : `Tempered Glass Screen Protector for ${model.name}`;
-    const defaultPrice = typeHint === 'decorate' ? '399' : typeHint === 'flip' ? '199' : '99';
-    const defaultDesc =
-      typeHint === 'decorate'
-        ? `Custom style & protection kit for ${model.name}.`
-        : `Device-specific ${typeHint === 'flip' ? 'flip cover' : 'tempered glass'} for ${model.name}.`;
-
-    setNewProduct({
-      categoryId: matchingCat?._id || (typeHint === 'decorate' ? '6b10f01d44e87755d2245207' : ''),
-      phoneModelId: model._id,
-      name: defaultName,
-      sku: `${prefix}-${cleanModelSlug}`,
-      price: defaultPrice,
-      description: defaultDesc,
-      image: '',
-      featuresText: typeHint === 'decorate' ? 'Precision Cut, Bubble-Free Adhesive, Scratch Resistant' : '',
-      specificationsText: '',
-      finish: typeHint === 'decorate' ? 'matte' : '',
-      theme: '',
-      kitItemsText: typeHint === 'decorate' ? 'Back Skin, Camera Ring Guard, Cleaning Kit' : '',
-      initialQuantity: 15,
-      lowStockThreshold: 10,
-    });
-    setShowAddProduct(true);
-  };
-
-  const handleCreateProduct = async (e) => {
-    e.preventDefault();
+  const handleDeleteProduct = async (prod) => {
+    if (!window.confirm(`Remove "${prod.name}" and its inventory? This cannot be undone.`)) return;
     const prevProducts = products;
-    const tempId = `temp-prod-${Date.now()}`;
-    const matchedCat = categories.find((c) => c._id === newProduct.categoryId);
-    const matchedPhone = phones.find((p) => p._id === newProduct.phoneModelId);
-    const parsedFeatures = parseListInput(newProduct.featuresText);
-    const parsedSpecs = parseSpecsInput(newProduct.specificationsText);
-    const parsedKitItems = parseListInput(newProduct.kitItemsText);
-
-    const optimisticProduct = {
-      _id: tempId,
-      categoryId: matchedCat || newProduct.categoryId,
-      phoneModelId: matchedPhone || newProduct.phoneModelId,
-      name: newProduct.name,
-      sku: newProduct.sku,
-      price: Number(newProduct.price),
-      description: newProduct.description,
-      image: newProduct.image,
-      features: parsedFeatures,
-      specifications: parsedSpecs,
-      finish: newProduct.finish || null,
-      theme: newProduct.theme?.trim() || null,
-      kitItems: parsedKitItems,
-      isActive: true,
-      stock: {
-        quantity: Number(newProduct.initialQuantity),
-        availableQuantity: Number(newProduct.initialQuantity),
-        lowStockThreshold: Number(newProduct.lowStockThreshold),
-      },
-    };
-
-    // Optimistic update
-    setProducts((prev) => [optimisticProduct, ...prev]);
-    setShowAddProduct(false);
-
+    setProducts((prev) => prev.filter((p) => p._id !== prod._id));
     try {
       setSaving(true);
-      const res = await adminFetch('/admin/catalog/products', {
-        method: 'POST',
-        body: JSON.stringify({
-          categoryId: newProduct.categoryId,
-          phoneModelId: newProduct.phoneModelId,
-          name: newProduct.name,
-          sku: newProduct.sku,
-          price: Number(newProduct.price),
-          description: newProduct.description,
-          image: newProduct.image,
-          features: parsedFeatures,
-          specifications: parsedSpecs,
-          finish: newProduct.finish || null,
-          theme: newProduct.theme?.trim() || null,
-          kitItems: parsedKitItems,
-          initialQuantity: Number(newProduct.initialQuantity),
-          lowStockThreshold: Number(newProduct.lowStockThreshold),
-        }),
+      await adminFetch(`/admin/catalog/products/${prod._id}`, {
+        method: 'DELETE',
       });
-      if (res?.data?._id) {
-        setProducts((prev) =>
-          prev.map((p) =>
-            p._id === tempId
-              ? {
-                  ...res.data,
-                  categoryId: res.data.categoryId?.name ? res.data.categoryId : matchedCat || res.data.categoryId,
-                  phoneModelId: res.data.phoneModelId?.name ? res.data.phoneModelId : matchedPhone || res.data.phoneModelId,
-                  stock: res.data.stock || optimisticProduct.stock,
-                }
-              : p
-          )
-        );
-      }
-      setActionMsg('Product and Stock record created');
+      setActionMsg(`Removed "${prod.name}" and its stock record`);
     } catch (err) {
       setProducts(prevProducts);
-      alert(err.message || 'Failed to create product');
+      alert(err.message || 'Failed to remove product');
     } finally {
       setSaving(false);
     }
@@ -514,6 +398,11 @@ export default function CatalogPage() {
               {prod.sku}
             </span>
             <span className="text-xs font-bold text-[#4361EE]">₹{prod.price}</span>
+            {prod.vendorId?.businessName && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-blue-50 text-blue-700 border border-blue-200">
+                Vendor: {prod.vendorId.businessName}
+              </span>
+            )}
             <StockBadge stock={prod.stock} />
             <StatusBadge active={prod.isActive} />
           </div>
@@ -544,6 +433,14 @@ export default function CatalogPage() {
         >
           {prod.isActive ? 'Disable' : 'Enable'}
         </button>
+        <button
+          type="button"
+          onClick={() => handleDeleteProduct(prod)}
+          disabled={saving}
+          className="px-2.5 py-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 text-xs font-semibold border border-red-200 cursor-pointer disabled:opacity-50"
+        >
+          Remove
+        </button>
       </div>
     </div>
   );
@@ -553,25 +450,30 @@ export default function CatalogPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Phone &amp; protector catalog</h1>
+          <h1 className="text-2xl font-semibold text-gray-900">Vendor product catalog</h1>
           <p className="mt-1 text-sm text-gray-500">
-            Browse by Phone Brand → Phone Model → Tempered Glass, Flip Cover &amp; Decorate Me Kit with live Stock levels.
+            View products listed by vendors across Phone Brands &amp; Models. Admins can review, toggle, or remove products.
           </p>
         </div>
         <div className="flex items-center gap-2.5">
+          <select
+            value={selectedVendor}
+            onChange={(e) => setSelectedVendor(e.target.value)}
+            className="px-3 py-2 rounded-lg text-sm font-medium text-gray-700 bg-white border border-gray-300 focus:outline-none focus:ring-2 focus:ring-[#4361EE]/30"
+          >
+            <option value="">All vendors ({vendors.length})</option>
+            {vendors.map((v) => (
+              <option key={v._id} value={v._id}>
+                {v.businessName}
+              </option>
+            ))}
+          </select>
           <button
             type="button"
             onClick={() => setShowAddModel(true)}
             className="px-4 py-2 rounded-lg text-sm font-medium text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 cursor-pointer"
           >
             + Add model
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowAddProduct(true)}
-            className="px-4 py-2 rounded-lg text-sm font-medium text-white bg-[#4361EE] hover:bg-[#3a54d4] border-none cursor-pointer shadow-sm"
-          >
-            + Add product
           </button>
         </div>
       </div>
@@ -761,17 +663,10 @@ export default function CatalogPage() {
                                       <span className="text-xs font-bold uppercase tracking-wider text-[#4361EE]">
                                         🛡️ Tempered Glass ({model.temperedGlass.length})
                                       </span>
-                                      <button
-                                        type="button"
-                                        onClick={() => openAddProductForModel(model, 'glass')}
-                                        className="text-xs font-semibold text-[#4361EE] hover:underline bg-transparent border-none cursor-pointer"
-                                      >
-                                        + Add Tempered Glass
-                                      </button>
                                     </div>
                                     {model.temperedGlass.length === 0 ? (
                                       <div className="p-4 rounded-xl border border-dashed border-gray-300 text-xs text-gray-400 text-center bg-white">
-                                        No Tempered Glass product added for {model.name}.
+                                        No Tempered Glass product listed by vendors for {model.name}.
                                       </div>
                                     ) : (
                                       <div className="space-y-2">
@@ -786,17 +681,10 @@ export default function CatalogPage() {
                                       <span className="text-xs font-bold uppercase tracking-wider text-indigo-600">
                                         📱 Flip Cover ({model.flipCover.length})
                                       </span>
-                                      <button
-                                        type="button"
-                                        onClick={() => openAddProductForModel(model, 'flip')}
-                                        className="text-xs font-semibold text-indigo-600 hover:underline bg-transparent border-none cursor-pointer"
-                                      >
-                                        + Add Flip Cover
-                                      </button>
                                     </div>
                                     {model.flipCover.length === 0 ? (
                                       <div className="p-4 rounded-xl border border-dashed border-gray-300 text-xs text-gray-400 text-center bg-white">
-                                        No Flip Cover product added for {model.name}.
+                                        No Flip Cover product listed by vendors for {model.name}.
                                       </div>
                                     ) : (
                                       <div className="space-y-2">
@@ -811,17 +699,10 @@ export default function CatalogPage() {
                                       <span className="text-xs font-bold uppercase tracking-wider text-purple-600">
                                         ✨ Decorate Me Kit ({model.decorateKit.length})
                                       </span>
-                                      <button
-                                        type="button"
-                                        onClick={() => openAddProductForModel(model, 'decorate')}
-                                        className="text-xs font-semibold text-purple-600 hover:underline bg-transparent border-none cursor-pointer"
-                                      >
-                                        + Add Decorate Me Kit
-                                      </button>
                                     </div>
                                     {model.decorateKit.length === 0 ? (
                                       <div className="p-4 rounded-xl border border-dashed border-gray-300 text-xs text-gray-400 text-center bg-white">
-                                        No Decorate Me Kit product added for {model.name}.
+                                        No Decorate Me Kit product listed by vendors for {model.name}.
                                       </div>
                                     ) : (
                                       <div className="space-y-2">
@@ -859,216 +740,6 @@ export default function CatalogPage() {
           </div>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
             {unmatchedProducts.map(renderProductCard)}
-          </div>
-        </div>
-      )}
-
-      {/* Add Product Modal */}
-      {showAddProduct && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl max-h-[90vh] overflow-y-auto">
-            <h3 className="text-lg font-bold text-gray-900 mb-4">Add new product SKU</h3>
-            <form onSubmit={handleCreateProduct} className="space-y-3.5">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Category *</label>
-                  <select
-                    required
-                    value={newProduct.categoryId}
-                    onChange={(e) => setNewProduct({ ...newProduct, categoryId: e.target.value })}
-                    className="w-full rounded-lg border border-gray-300 p-2 text-sm"
-                  >
-                    <option value="">Select category</option>
-                    {categories.map((c) => (
-                      <option key={c._id} value={c._id}>{c.name}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Phone Model *</label>
-                  <select
-                    required
-                    value={newProduct.phoneModelId}
-                    onChange={(e) => setNewProduct({ ...newProduct, phoneModelId: e.target.value })}
-                    className="w-full rounded-lg border border-gray-300 p-2 text-sm"
-                  >
-                    <option value="">Select model</option>
-                    {phones.map((p) => (
-                      <option key={p._id} value={p._id}>
-                        {p.brandId?.name ? `${p.brandId.name} ` : ''}{p.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Product Name *</label>
-                  <input
-                    required
-                    type="text"
-                    value={newProduct.name}
-                    onChange={(e) => setNewProduct({ ...newProduct, name: e.target.value })}
-                    className="w-full rounded-lg border border-gray-300 p-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">SKU *</label>
-                  <input
-                    required
-                    type="text"
-                    value={newProduct.sku}
-                    onChange={(e) => setNewProduct({ ...newProduct, sku: e.target.value.toUpperCase() })}
-                    className="w-full rounded-lg border border-gray-300 p-2 text-sm font-mono"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Price (₹) *</label>
-                  <input
-                    required
-                    type="number"
-                    min="0"
-                    value={newProduct.price}
-                    onChange={(e) => setNewProduct({ ...newProduct, price: e.target.value })}
-                    className="w-full rounded-lg border border-gray-300 p-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Initial Stock</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={newProduct.initialQuantity}
-                    onChange={(e) => setNewProduct({ ...newProduct, initialQuantity: e.target.value })}
-                    className="w-full rounded-lg border border-gray-300 p-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Low Threshold</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={newProduct.lowStockThreshold}
-                    onChange={(e) => setNewProduct({ ...newProduct, lowStockThreshold: e.target.value })}
-                    className="w-full rounded-lg border border-gray-300 p-2 text-sm"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Image URL (optional)</label>
-                <input
-                  type="url"
-                  value={newProduct.image}
-                  onChange={(e) => setNewProduct({ ...newProduct, image: e.target.value })}
-                  placeholder="https://res.cloudinary.com/..."
-                  className="w-full rounded-lg border border-gray-300 p-2 text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Description</label>
-                <textarea
-                  rows={2}
-                  value={newProduct.description}
-                  onChange={(e) => setNewProduct({ ...newProduct, description: e.target.value })}
-                  placeholder="Short product description..."
-                  className="w-full rounded-lg border border-gray-300 p-2 text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Features (comma or newline separated)
-                </label>
-                <textarea
-                  rows={2}
-                  value={newProduct.featuresText}
-                  onChange={(e) => setNewProduct({ ...newProduct, featuresText: e.target.value })}
-                  placeholder="e.g. 9H Hardness, Anti-Fingerprint, Precision Cut"
-                  className="w-full rounded-lg border border-gray-300 p-2 text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Specifications (key: value per line, or JSON)
-                </label>
-                <textarea
-                  rows={2}
-                  value={newProduct.specificationsText}
-                  onChange={(e) => setNewProduct({ ...newProduct, specificationsText: e.target.value })}
-                  placeholder={'thickness: 0.33mm\nmaterial: Tempered Glass'}
-                  className="w-full rounded-lg border border-gray-300 p-2 text-sm font-mono"
-                />
-              </div>
-
-              <div className="rounded-xl border border-purple-100 bg-purple-50/40 p-3 space-y-2.5">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-purple-700">
-                  Decorate Me Kit / Style Attributes (optional)
-                </p>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-700 mb-1">Finish</label>
-                    <select
-                      value={newProduct.finish}
-                      onChange={(e) => setNewProduct({ ...newProduct, finish: e.target.value })}
-                      className="w-full rounded-lg border border-gray-300 p-2 text-sm bg-white"
-                    >
-                      <option value="">None</option>
-                      <option value="matte">Matte</option>
-                      <option value="glossy">Glossy</option>
-                      <option value="carbon">Carbon</option>
-                      <option value="metallic">Metallic</option>
-                      <option value="custom">Custom</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-700 mb-1">Theme</label>
-                    <input
-                      type="text"
-                      value={newProduct.theme}
-                      onChange={(e) => setNewProduct({ ...newProduct, theme: e.target.value })}
-                      placeholder="e.g. Cyberpunk, Minimalist"
-                      className="w-full rounded-lg border border-gray-300 p-2 text-sm bg-white"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">
-                    Kit Items (comma or newline separated)
-                  </label>
-                  <input
-                    type="text"
-                    value={newProduct.kitItemsText}
-                    onChange={(e) => setNewProduct({ ...newProduct, kitItemsText: e.target.value })}
-                    placeholder="e.g. Back Skin, Camera Ring Guard, Cleaning Kit"
-                    className="w-full rounded-lg border border-gray-300 p-2 text-sm bg-white"
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowAddProduct(false)}
-                  className="px-4 py-2 rounded-lg border border-gray-300 text-sm font-medium text-gray-700 bg-white cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="px-4 py-2 rounded-lg bg-[#4361EE] text-white text-sm font-medium border-none cursor-pointer disabled:opacity-60"
-                >
-                  {saving ? 'Creating...' : 'Create product'}
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}

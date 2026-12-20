@@ -17,11 +17,12 @@ export default function InventoryPage() {
   const [error, setError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [lowStockOnly, setLowStockOnly] = useState(false);
+  const [vendors, setVendors] = useState([]);
+  const [selectedVendor, setSelectedVendor] = useState('');
 
-  // Adjustment modal state
+  // Stock removal modal state
   const [adjustTarget, setAdjustTarget] = useState(null);
-  const [adjustMode, setAdjustMode] = useState('add'); // 'add' | 'set'
-  const [adjustQty, setAdjustQty] = useState(10);
+  const [adjustQty, setAdjustQty] = useState(1);
   const [thresholdVal, setThresholdVal] = useState(10);
   const [saving, setSaving] = useState(false);
   const [actionMsg, setActionMsg] = useState('');
@@ -34,27 +35,68 @@ export default function InventoryPage() {
       params.set('limit', '100');
       if (searchQuery.trim()) params.set('search', searchQuery.trim());
       if (lowStockOnly) params.set('lowStockOnly', 'true');
+      if (selectedVendor) params.set('vendorId', selectedVendor);
 
       const res = await adminFetch(`/admin/inventory?${params.toString()}`);
       setItems(res.data || []);
+      setVendors(res.vendors || []);
       if (res.summary) setSummary(res.summary);
     } catch (err) {
       setError(err.message || 'Failed to load stock inventory');
     } finally {
       setLoading(false);
     }
-  }, [searchQuery, lowStockOnly]);
+  }, [searchQuery, lowStockOnly, selectedVendor]);
 
   useEffect(() => {
     const t = setTimeout(loadInventory, 200);
     return () => clearTimeout(t);
   }, [loadInventory]);
 
-  const openAdjustModal = (stockItem, mode = 'add') => {
+  const openRemoveModal = (stockItem) => {
     setAdjustTarget(stockItem);
-    setAdjustMode(mode);
-    setAdjustQty(mode === 'set' ? stockItem.quantity : 10);
+    setAdjustQty(Math.min(1, stockItem.availableQuantity ?? stockItem.quantity ?? 0));
     setThresholdVal(stockItem.lowStockThreshold ?? 10);
+  };
+
+  const handleClearStock = async (stockItem) => {
+    const productId = stockItem.productId?._id;
+    if (!productId) return;
+    if (!window.confirm(`Remove all available stock for "${stockItem.productId?.name}"?`)) return;
+
+    const prevItems = items;
+    const prevSummary = summary;
+    const reserved = stockItem.reservedQuantity || 0;
+    const updatedItems = items.map((it) =>
+      it._id === stockItem._id
+        ? {
+            ...it,
+            quantity: reserved,
+            availableQuantity: 0,
+            status: 'out_of_stock',
+            isLowStock: true,
+          }
+        : it
+    );
+    setItems(updatedItems);
+    setSummary({
+      totalAvailable: updatedItems.reduce((s, it) => s + (it.availableQuantity ?? it.quantity ?? 0), 0),
+      totalSkus: updatedItems.length,
+      lowStockCount: updatedItems.filter((it) => it.isLowStock).length,
+      outOfStockCount: updatedItems.filter((it) => (it.availableQuantity ?? 0) <= 0).length,
+    });
+
+    try {
+      setSaving(true);
+      await adminFetch(`/admin/inventory/${productId}`, { method: 'DELETE' });
+      setActionMsg(`Available stock removed for ${stockItem.productId?.sku}`);
+    } catch (err) {
+      setItems(prevItems);
+      setSummary(prevSummary);
+      alert(err.message || 'Failed to remove stock');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleSaveAdjustment = async (e) => {
@@ -67,16 +109,13 @@ export default function InventoryPage() {
     const productId = adjustTarget.productId._id;
     const targetSku = adjustTarget.productId.sku;
 
-    const body = { lowStockThreshold: Number(thresholdVal) };
-    let nextQty = adjustTarget.quantity || 0;
-    if (adjustMode === 'add') {
-      const added = Math.abs(parseInt(adjustQty, 10) || 0);
-      body.addStock = added;
-      nextQty += added;
-    } else {
-      nextQty = Math.max(0, parseInt(adjustQty, 10) || 0);
-      body.quantity = nextQty;
-    }
+    const removed = Math.max(0, parseInt(adjustQty, 10) || 0);
+    const minAllowed = adjustTarget.reservedQuantity || 0;
+    const nextQty = Math.max(minAllowed, (adjustTarget.quantity || 0) - removed);
+    const body = {
+      removeStock: removed,
+      lowStockThreshold: Number(thresholdVal),
+    };
     const nextThresh = Math.max(0, Number(thresholdVal) || 0);
     const nextAvailable = Math.max(0, nextQty - (adjustTarget.reservedQuantity || 0));
     const nextStatus =
@@ -198,14 +237,28 @@ export default function InventoryPage() {
       {/* Stock Table */}
       <div className="bg-white border border-gray-200 rounded-xl">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between p-5 pb-4 gap-3">
-          <h2 className="text-lg font-semibold text-gray-900">Product stock ({items.length})</h2>
-          <input
-            type="text"
-            placeholder="Search SKU or product name"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="px-4 py-2 text-sm border border-gray-300 rounded-lg w-full sm:w-64 focus:outline-none focus:ring-2 focus:ring-[#4361EE]/30 focus:border-[#4361EE]"
-          />
+          <h2 className="text-lg font-semibold text-gray-900">Vendor stock ({items.length})</h2>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <select
+              value={selectedVendor}
+              onChange={(e) => setSelectedVendor(e.target.value)}
+              className="px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#4361EE]/30"
+            >
+              <option value="">All vendors ({vendors.length})</option>
+              {vendors.map((v) => (
+                <option key={v._id} value={v._id}>
+                  {v.businessName}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              placeholder="Search SKU or product name"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="px-4 py-2 text-sm border border-gray-300 rounded-lg w-full sm:w-64 focus:outline-none focus:ring-2 focus:ring-[#4361EE]/30 focus:border-[#4361EE]"
+            />
+          </div>
         </div>
 
         <div className="overflow-x-auto">
@@ -213,6 +266,7 @@ export default function InventoryPage() {
             <thead>
               <tr className="border-t border-gray-200 bg-gray-50/60">
                 <th className="text-left font-medium text-gray-500 px-5 py-3">Product</th>
+                <th className="text-left font-medium text-gray-500 px-5 py-3">Vendor</th>
                 <th className="text-left font-medium text-gray-500 px-5 py-3">SKU</th>
                 <th className="text-left font-medium text-gray-500 px-5 py-3">Category</th>
                 <th className="text-left font-medium text-gray-500 px-5 py-3">Phone model</th>
@@ -225,13 +279,13 @@ export default function InventoryPage() {
             <tbody className="divide-y divide-gray-100">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="px-5 py-8 text-center text-gray-400">
+                  <td colSpan={9} className="px-5 py-8 text-center text-gray-400">
                     Loading stock records...
                   </td>
                 </tr>
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-5 py-8 text-center text-gray-400">
+                  <td colSpan={9} className="px-5 py-8 text-center text-gray-400">
                     No stock records found.
                   </td>
                 </tr>
@@ -262,6 +316,9 @@ export default function InventoryPage() {
                           </span>
                         </div>
                       </td>
+                      <td className="px-5 py-3.5 text-xs font-medium text-gray-700">
+                        {st.vendor?.businessName || prod.vendorId?.businessName || 'Platform'}
+                      </td>
                       <td className="px-5 py-3.5 font-mono text-xs text-gray-700">{prod.sku || '—'}</td>
                       <td className="px-5 py-3.5">
                         <span className="inline-flex px-2 py-0.5 rounded bg-blue-50 text-[#4361EE] text-xs font-medium capitalize">
@@ -282,17 +339,18 @@ export default function InventoryPage() {
                       <td className="px-5 py-3.5 text-right space-x-2 whitespace-nowrap">
                         <button
                           type="button"
-                          onClick={() => openAdjustModal(st, 'add')}
-                          className="text-xs font-semibold text-[#4361EE] hover:underline bg-transparent border-none cursor-pointer"
+                          onClick={() => openRemoveModal(st)}
+                          className="text-xs font-semibold text-amber-700 hover:underline bg-transparent border-none cursor-pointer"
                         >
-                          + Stock
+                          Deduct stock
                         </button>
                         <button
                           type="button"
-                          onClick={() => openAdjustModal(st, 'set')}
-                          className="text-xs font-semibold text-gray-600 hover:underline bg-transparent border-none cursor-pointer"
+                          onClick={() => handleClearStock(st)}
+                          disabled={saving || (st.availableQuantity ?? st.quantity ?? 0) <= 0}
+                          className="text-xs font-semibold text-red-600 hover:underline bg-transparent border-none cursor-pointer disabled:opacity-40"
                         >
-                          Set
+                          Remove all
                         </button>
                       </td>
                     </tr>
@@ -304,14 +362,12 @@ export default function InventoryPage() {
         </div>
       </div>
 
-      {/* Adjust Stock Modal */}
+      {/* Deduct Stock Modal */}
       {adjustTarget && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl">
             <h3 className="text-lg font-bold text-gray-900 mb-1">
-              {adjustMode === 'add'
-                ? 'Add incoming stock'
-                : 'Set exact stock & threshold'}
+              Deduct stock
             </h3>
             <p className="text-xs text-gray-500 font-mono mb-4">
               {adjustTarget.productId?.sku} · Current quantity: {adjustTarget.quantity}
@@ -319,14 +375,13 @@ export default function InventoryPage() {
             <form onSubmit={handleSaveAdjustment} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  {adjustMode === 'add'
-                    ? 'Units to add'
-                    : 'New total quantity'}
+                  Units to remove
                 </label>
                 <input
                   required
                   type="number"
                   min="0"
+                  max={adjustTarget.availableQuantity ?? adjustTarget.quantity ?? 0}
                   value={adjustQty}
                   onChange={(e) => setAdjustQty(e.target.value)}
                   className="w-full rounded-lg border border-gray-300 p-2.5 text-sm"
@@ -356,9 +411,9 @@ export default function InventoryPage() {
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-4 py-2 rounded-lg bg-[#4361EE] text-white text-sm font-medium border-none cursor-pointer disabled:opacity-60"
+                  className="px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-medium border-none cursor-pointer disabled:opacity-60"
                 >
-                  {saving ? 'Updating...' : 'Save adjustment'}
+                  {saving ? 'Updating...' : 'Remove stock'}
                 </button>
               </div>
             </form>

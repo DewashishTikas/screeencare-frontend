@@ -129,7 +129,7 @@ export default function TechnicianDashboard() {
             : 'Please sign in with your technician account to view and update assigned installations.'}
         </p>
         <Link
-          href="/login?next=/technician"
+          href="/login?next=/"
           className="px-6 py-3 rounded-xl bg-[#4361EE] text-white text-sm font-bold no-underline hover:bg-[#3451de]"
         >
           Sign In as Technician
@@ -183,7 +183,7 @@ export default function TechnicianDashboard() {
             type="button"
             onClick={async () => {
               await logout()
-              router.push('/login?next=/technician')
+              router.push('/login?next=/')
             }}
             title="Sign Out"
             aria-label="Sign Out"
@@ -209,7 +209,7 @@ export default function TechnicianDashboard() {
                 ⚠️ No contact number saved. You will <strong>not receive notifications</strong> for new jobs.
               </span>
               <Link
-                href="/technician/profile"
+                href="/profile"
                 className="shrink-0 px-2.5 py-1.5 rounded-lg bg-amber-600 text-white font-bold no-underline text-[11px]"
               >
                 Add No.
@@ -364,7 +364,7 @@ export default function TechnicianDashboard() {
                           </a>
                         )}
                         <Link
-                          href={`/technician/${order._id}`}
+                          href={`/${order._id}`}
                           className="flex-1 py-2.5 px-4 rounded-xl bg-[#4361EE] hover:bg-[#3451de] text-white text-xs font-bold text-center no-underline"
                         >
                           Open Job Flow →
@@ -405,13 +405,13 @@ export default function TechnicianDashboard() {
           🛠️ My Jobs
         </button>
         <Link
-          href="/technician/earnings"
+          href="/earnings"
           className="flex-1 py-3 text-xs font-bold text-center text-gray-500 hover:text-[#4361EE] no-underline"
         >
           💰 Earnings
         </Link>
         <Link
-          href="/technician/profile"
+          href="/profile"
           className="flex-1 py-3 text-xs font-bold text-center text-gray-500 hover:text-[#4361EE] no-underline"
         >
           👤 Profile

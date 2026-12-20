@@ -66,7 +66,7 @@ export default function TechnicianEarningsPage() {
           Please sign in with your technician account to view your earnings and payout history.
         </p>
         <Link
-          href="/login?next=/technician/earnings"
+          href="/login?next=/earnings"
           className="px-6 py-3 rounded-xl bg-[#4361EE] text-white text-sm font-bold no-underline hover:bg-[#3451de]"
         >
           Sign In as Technician
@@ -190,7 +190,7 @@ export default function TechnicianEarningsPage() {
                 payouts.map((p) => (
                   <Link
                     key={p.orderId}
-                    href={`/technician/${p.orderId}`}
+                    href={`/${p.orderId}`}
                     className="block bg-white rounded-2xl border border-gray-200/90 p-4 no-underline hover:border-blue-300 transition-colors"
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -227,19 +227,19 @@ export default function TechnicianEarningsPage() {
       {/* Bottom Navigation */}
       <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md bg-white border-t border-gray-200 flex z-40">
         <Link
-          href="/technician"
+          href="/"
           className="flex-1 py-3 text-xs font-bold text-center text-gray-500 hover:text-gray-900 no-underline"
         >
           🛠️ My Jobs
         </Link>
         <Link
-          href="/technician/earnings"
+          href="/earnings"
           className="flex-1 py-3 text-xs font-bold text-center text-[#4361EE] no-underline"
         >
           💰 Earnings
         </Link>
         <Link
-          href="/technician/profile"
+          href="/profile"
           className="flex-1 py-3 text-xs font-bold text-center text-gray-500 hover:text-gray-900 no-underline"
         >
           👤 Profile

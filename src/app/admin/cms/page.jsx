@@ -392,22 +392,6 @@ export default function AdminCmsPage() {
                       onChange={(e) => updateDraft({ videoTitle: e.target.value })}
                     />
                   </Field>
-                  <Field label="Video MP4 Path / URL">
-                    <input
-                      className={inputCls}
-                      value={currentDraft.videoSrc || ''}
-                      onChange={(e) => updateDraft({ videoSrc: e.target.value })}
-                    />
-                  </Field>
-                </div>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <Field label="Video Poster Image Path / URL">
-                    <input
-                      className={inputCls}
-                      value={currentDraft.videoPoster || ''}
-                      onChange={(e) => updateDraft({ videoPoster: e.target.value })}
-                    />
-                  </Field>
                   <Field label="Video Subtitle">
                     <input
                       className={inputCls}
@@ -416,6 +400,13 @@ export default function AdminCmsPage() {
                     />
                   </Field>
                 </div>
+                <Field label="Video Poster Image Path / URL">
+                  <input
+                    className={inputCls}
+                    value={currentDraft.videoPoster || ''}
+                    onChange={(e) => updateDraft({ videoPoster: e.target.value })}
+                  />
+                </Field>
               </div>
             )}
 

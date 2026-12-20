@@ -109,7 +109,7 @@ export default function TechnicianProfilePage() {
           Please sign in with your technician account to manage your profile and contact number.
         </p>
         <Link
-          href="/login?next=/technician/profile"
+          href="/login?next=/profile"
           className="px-6 py-3 rounded-xl bg-[#4361EE] text-white text-sm font-bold no-underline hover:bg-[#3451de]"
         >
           Sign In as Technician
@@ -130,7 +130,7 @@ export default function TechnicianProfilePage() {
           <h1 className="text-base font-extrabold text-gray-900 m-0 mt-0.5">My Profile</h1>
         </div>
         <Link
-          href="/technician"
+          href="/"
           className="text-xs font-bold text-[#4361EE] no-underline"
         >
           ← Back to Jobs
@@ -223,7 +223,7 @@ export default function TechnicianProfilePage() {
               type="button"
               onClick={async () => {
                 await logout()
-                router.push('/login?next=/technician')
+                router.push('/login?next=/')
               }}
               className="w-full py-3 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 font-bold text-sm cursor-pointer flex items-center justify-center gap-2 transition-colors"
             >
@@ -241,19 +241,19 @@ export default function TechnicianProfilePage() {
       {/* Bottom Navigation */}
       <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md bg-white border-t border-gray-200 flex z-40">
         <Link
-          href="/technician"
+          href="/"
           className="flex-1 py-3 text-xs font-bold text-center text-gray-500 hover:text-gray-900 no-underline"
         >
           🛠️ My Jobs
         </Link>
         <Link
-          href="/technician/earnings"
+          href="/earnings"
           className="flex-1 py-3 text-xs font-bold text-center text-gray-500 hover:text-gray-900 no-underline"
         >
           💰 Earnings
         </Link>
         <Link
-          href="/technician/profile"
+          href="/profile"
           className="flex-1 py-3 text-xs font-bold text-center text-[#4361EE] no-underline"
         >
           👤 Profile

@@ -13,6 +13,7 @@ const CartContext = createContext({
   subtotal: 0,
   allInStock: true,
   freeSticker: null,
+  promotionalOffer: null,
   loading: false,
   setCartCustomerType: () => {},
   refreshCart: async () => {},
@@ -39,6 +40,7 @@ export function CartProvider({ children }) {
     subtotal: 0,
     allInStock: true,
     freeSticker: null,
+    promotionalOffer: null,
   })
   const [loading, setLoading] = useState(false)
 
@@ -53,7 +55,7 @@ export function CartProvider({ children }) {
   const refreshCart = useCallback(async (overrideType) => {
     const activeType = overrideType || getStoredCustomerType() || customerType
     if (!user) {
-      setCart({ items: [], itemCount: 0, subtotal: 0, allInStock: true, freeSticker: null })
+      setCart({ items: [], itemCount: 0, subtotal: 0, allInStock: true, freeSticker: null, promotionalOffer: null })
       return
     }
     try {

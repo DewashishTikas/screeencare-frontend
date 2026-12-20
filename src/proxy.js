@@ -2,8 +2,7 @@ import { NextResponse } from 'next/server'
 
 const PUBLIC_FILE_REGEX = /\.(?:svg|png|jpg|jpeg|gif|webp|ico|mp4|webm|woff2?|ttf|css|js|json|txt|xml|webmanifest)$/i
 
-const SHARED_AUTH_PREFIXES = ['/login', '/signup', '/auth']
-const VENDOR_PASSTHROUGH_PREFIXES = ['/business', '/pricing', '/cart', '/confirmed', '/track']
+const SHARED_AUTH_PREFIXES = ['/auth']
 
 function getHostname(request) {
   const forwardedHost = request.headers.get('x-forwarded-host')
@@ -13,8 +12,7 @@ function getHostname(request) {
 
 export function proxy(request) {
   const { pathname, search } = request.nextUrl
-  console.log("HOST:", request.nextUrl.hostname);
-  console.log("PATH:", request.nextUrl.pathname);
+
   // Skip Next.js internals, API routes, and static public files
   if (
     pathname.startsWith('/_next') ||
@@ -27,44 +25,50 @@ export function proxy(request) {
 
   const hostname = getHostname(request)
   const isTechnicianHost =
-    hostname === 'technician.apexguard.cv'
+    hostname === 'technician.apexguard.cv' ||
+    hostname.startsWith('technician.')
   const isAdminHost =
-    hostname === 'admin.apexguard.cv'
+    hostname === 'admin.apexguard.cv' ||
+    hostname.startsWith('admin.')
   const isVendorHost =
-    hostname === 'vendor.apexguard.cv'
+    hostname === 'vendor.apexguard.cv' ||
+    hostname.startsWith('vendor.')
 
-  // Allow shared auth routes on any subdomain
   if (SHARED_AUTH_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))) {
     return NextResponse.next()
   }
 
   if (isTechnicianHost) {
-    // Avoid double-prefixing internal /technician links
     if (pathname === '/technician' || pathname.startsWith('/technician/')) {
+      const stripped = pathname.slice('/technician'.length) || '/'
+      return NextResponse.redirect(new URL(`${stripped}${search}`, request.url))
+    }
+    if (pathname === '/login' || pathname === '/signup') {
       return NextResponse.next()
     }
     const targetPath = pathname === '/' ? '/technician' : `/technician${pathname}`
-    const rewriteUrl = new URL(`${targetPath}${search}`, request.url)
-    return NextResponse.rewrite(rewriteUrl)
+    return NextResponse.rewrite(new URL(`${targetPath}${search}`, request.url))
   }
 
   if (isAdminHost) {
-    // Avoid double-prefixing internal /admin links
     if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+      const stripped = pathname.slice('/admin'.length) || '/'
+      return NextResponse.redirect(new URL(`${stripped}${search}`, request.url))
+    }
+    if (pathname === '/login' || pathname === '/signup') {
       return NextResponse.next()
     }
     const targetPath = pathname === '/' ? '/admin' : `/admin${pathname}`
-    const rewriteUrl = new URL(`${targetPath}${search}`, request.url)
-    return NextResponse.rewrite(rewriteUrl)
+    return NextResponse.rewrite(new URL(`${targetPath}${search}`, request.url))
   }
 
   if (isVendorHost) {
-    if (VENDOR_PASSTHROUGH_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))) {
-      return NextResponse.next()
+    if (pathname === '/vendor' || pathname.startsWith('/vendor/')) {
+      const stripped = pathname.slice('/vendor'.length) || '/'
+      return NextResponse.redirect(new URL(`${stripped}${search}`, request.url))
     }
-    const targetPath = pathname === '/' ? '/business' : `/business${pathname}`
-    const rewriteUrl = new URL(`${targetPath}${search}`, request.url)
-    return NextResponse.rewrite(rewriteUrl)
+    const targetPath = pathname === '/' ? '/vendor' : `/vendor${pathname}`
+    return NextResponse.rewrite(new URL(`${targetPath}${search}`, request.url))
   }
 
   return NextResponse.next()

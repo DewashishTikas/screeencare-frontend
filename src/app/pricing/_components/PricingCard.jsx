@@ -39,7 +39,7 @@ export default function PricingCard({
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, amount: 0.2 }}
       transition={{ duration: 0.45, delay: index * 0.08 }}
-      className={`group relative flex flex-col rounded-3xl p-2.5 transition-all duration-300 hover:-translate-y-1 ${
+      className={`group relative h-full flex flex-col rounded-3xl p-2.5 transition-all duration-300 hover:-translate-y-1 ${
         isHighlighted
           ? 'bg-[#0e1014] text-white border border-zinc-800 shadow-[0_24px_60px_rgba(15,17,21,0.28)]'
           : 'bg-white text-zinc-900 border border-zinc-200/90 shadow-[0_8px_30px_rgba(15,17,21,0.05)] hover:border-zinc-300'
