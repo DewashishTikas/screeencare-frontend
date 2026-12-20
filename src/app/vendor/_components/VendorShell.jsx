@@ -31,7 +31,6 @@ import {
 const SIDEBAR_ITEMS = [
   { label: 'Overview', subPath: '/dashboard', icon: LayoutDashboard },
   { label: 'Products', subPath: '/products', icon: Package },
-  { label: 'Add Product', subPath: '/products?add=1', icon: PlusCircle },
   { label: 'Inventory', subPath: '/inventory', icon: Boxes },
   { label: 'Supply Orders', subPath: '/orders', icon: ShoppingBag },
   { label: 'Analytics', subPath: '/analytics', icon: BarChart3 },

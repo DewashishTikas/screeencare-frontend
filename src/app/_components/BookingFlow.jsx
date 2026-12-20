@@ -17,15 +17,7 @@ function BookModelContent() {
     }
   }, [loading, user, router])
 
-  const [selectedPhone, setSelectedPhone] = useState(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const saved = localStorage.getItem('screencare_selected_phone')
-        if (saved) return JSON.parse(saved)
-      } catch (e) {}
-    }
-    return null
-  })
+  const [selectedPhone, setSelectedPhone] = useState(null)
 
   const categoryParam = searchParams.get('category')
   const [selectedCategory, setSelectedCategory] = useState(() => {
@@ -50,6 +42,8 @@ function BookModelContent() {
     if (typeof window !== 'undefined') {
       if (selectedPhone) {
         localStorage.setItem('screencare_selected_phone', JSON.stringify(selectedPhone))
+      } else {
+        localStorage.removeItem('screencare_selected_phone')
       }
       if (selectedCategory) {
         localStorage.setItem('screencare_selected_category', selectedCategory)

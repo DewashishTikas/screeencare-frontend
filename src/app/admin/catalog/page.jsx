@@ -61,9 +61,6 @@ export default function CatalogPage() {
   const [expandedModels, setExpandedModels] = useState({});
   const [brandSearch, setBrandSearch] = useState('');
 
-  const [showAddModel, setShowAddModel] = useState(false);
-  const [newModel, setNewModel] = useState({ brandId: '', name: '', image: '' });
-
   const [editingProduct, setEditingProduct] = useState(null);
   const [saving, setSaving] = useState(false);
 
@@ -75,7 +72,7 @@ export default function CatalogPage() {
         adminFetch('/admin/catalog/summary'),
         adminFetch('/admin/catalog/products?limit=2000'),
         adminFetch('/admin/catalog/models'),
-        adminFetch('/phones/brands'),
+        adminFetch('/phones/brands?includeAll=true'),
         adminFetch('/admin/catalog/categories'),
       ]);
       setSummary(sumRes.data);
@@ -246,50 +243,6 @@ export default function CatalogPage() {
     } catch (err) {
       setProducts(prevProducts);
       alert(err.message || 'Failed to remove product');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleCreateModel = async (e) => {
-    e.preventDefault();
-    const prevPhones = phones;
-    const tempId = `temp-model-${Date.now()}`;
-    const matchedBrand = brands.find((b) => b._id === newModel.brandId);
-    const optimisticPhone = {
-      _id: tempId,
-      name: newModel.name,
-      brandId: matchedBrand || newModel.brandId,
-    };
-
-    // Optimistic update
-    setPhones((prev) => [...prev, optimisticPhone]);
-    setShowAddModel(false);
-    const payload = { ...newModel };
-    setNewModel({ brandId: '', name: '' });
-
-    try {
-      setSaving(true);
-      const res = await adminFetch('/admin/catalog/models', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-      if (res?.data?._id) {
-        setPhones((prev) =>
-          prev.map((ph) =>
-            ph._id === tempId
-              ? {
-                  ...res.data,
-                  brandId: res.data.brandId?.name ? res.data.brandId : matchedBrand || res.data.brandId,
-                }
-              : ph
-          )
-        );
-      }
-      setActionMsg('Phone model added to catalog');
-    } catch (err) {
-      setPhones(prevPhones);
-      alert(err.message || 'Failed to create phone model');
     } finally {
       setSaving(false);
     }
@@ -468,13 +421,6 @@ export default function CatalogPage() {
               </option>
             ))}
           </select>
-          <button
-            type="button"
-            onClick={() => setShowAddModel(true)}
-            className="px-4 py-2 rounded-lg text-sm font-medium text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 cursor-pointer"
-          >
-            + Add model
-          </button>
         </div>
       </div>
 
@@ -596,16 +542,6 @@ export default function CatalogPage() {
                         <span className="text-xs font-semibold uppercase tracking-wider text-gray-400">
                           {brand.name} Models
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setNewModel({ brandId: brand._id, name: '' });
-                            setShowAddModel(true);
-                          }}
-                          className="text-xs font-semibold text-[#4361EE] hover:underline bg-transparent border-none cursor-pointer"
-                        >
-                          + Add {brand.name} model
-                        </button>
                       </div>
 
                       {brand.models.length === 0 ? (
@@ -740,68 +676,6 @@ export default function CatalogPage() {
           </div>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
             {unmatchedProducts.map(renderProductCard)}
-          </div>
-        </div>
-      )}
-
-      {/* Add Phone Model Modal */}
-      {showAddModel && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl">
-            <h3 className="text-lg font-bold text-gray-900 mb-4">Add phone model</h3>
-            <form onSubmit={handleCreateModel} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Brand *</label>
-                <select
-                  required
-                  value={newModel.brandId}
-                  onChange={(e) => setNewModel({ ...newModel, brandId: e.target.value })}
-                  className="w-full rounded-lg border border-gray-300 p-2.5 text-sm"
-                >
-                  <option value="">Select brand</option>
-                  {brands.map((b) => (
-                    <option key={b._id} value={b._id}>{b.name}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Model Name *</label>
-                <input
-                  required
-                  type="text"
-                  value={newModel.name}
-                  onChange={(e) => setNewModel({ ...newModel, name: e.target.value })}
-                  placeholder="e.g. Galaxy S25 Ultra"
-                  className="w-full rounded-lg border border-gray-300 p-2.5 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Phone Model Image URL (optional)</label>
-                <input
-                  type="url"
-                  value={newModel.image || ''}
-                  onChange={(e) => setNewModel({ ...newModel, image: e.target.value })}
-                  placeholder="https://res.cloudinary.com/..."
-                  className="w-full rounded-lg border border-gray-300 p-2.5 text-sm"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowAddModel(false)}
-                  className="px-4 py-2 rounded-lg border border-gray-300 text-sm font-medium text-gray-700 bg-white cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="px-4 py-2 rounded-lg bg-[#4361EE] text-white text-sm font-medium border-none cursor-pointer disabled:opacity-60"
-                >
-                  {saving ? 'Adding...' : 'Add model'}
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}

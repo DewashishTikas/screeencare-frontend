@@ -157,20 +157,6 @@ export default function Step1Model({
             if (typeof window !== 'undefined') {
               localStorage.setItem('screencare_selected_phone', JSON.stringify(matched))
             }
-          } else if (!selectedPhone) {
-            let savedPhone = null
-            if (typeof window !== 'undefined') {
-              try {
-                const s = localStorage.getItem('screencare_selected_phone')
-                if (s) savedPhone = JSON.parse(s)
-              } catch (e) {}
-            }
-            if (savedPhone) {
-              const inList = normalized.find((p) => p.id === (savedPhone.id || savedPhone._id))
-              onSelectPhone(inList || savedPhone)
-            } else {
-              onSelectPhone(normalized[0])
-            }
           }
           isInitialLoad.current = false
         }
@@ -306,6 +292,18 @@ export default function Step1Model({
   }
 
   const handlePhoneClick = async (phone) => {
+    const isAlreadySelected =
+      (selectedPhone?._id && selectedPhone._id === phone._id) ||
+      (selectedPhone?.id && selectedPhone.id === phone.id)
+
+    if (isAlreadySelected) {
+      onSelectPhone(null)
+      if (typeof window !== 'undefined') {
+        localStorage.removeItem('screencare_selected_phone')
+      }
+      return
+    }
+
     onSelectPhone(phone)
     if (typeof window !== 'undefined') {
       localStorage.setItem('screencare_selected_phone', JSON.stringify(phone))
@@ -578,7 +576,7 @@ export default function Step1Model({
       )}
 
       {/* ── Floating Sticky Bottom Bar for Instant Continue Access Across Long Catalogs ── */}
-      {selectedPhone && (
+      {selectedPhone && (selectedPhone._id || selectedPhone.id) && (
         <div className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-gray-200/90 shadow-[0_-4px_24px_rgba(0,0,0,0.09)] py-3 px-4 sm:px-6">
           <div className="max-w-[920px] mx-auto flex items-center justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
@@ -586,7 +584,7 @@ export default function Step1Model({
                 <div className="w-12 h-12 rounded-xl bg-gray-50 border border-gray-200 overflow-hidden shrink-0 flex items-center justify-center shadow-xs">
                   <Image
                     src={selectedPhone.image}
-                    alt={selectedPhone.model}
+                    alt={selectedPhone.model || 'Selected phone'}
                     width={48}
                     height={48}
                     className="w-full h-full object-cover"
@@ -604,6 +602,18 @@ export default function Step1Model({
                   <span className="text-[11px] font-extrabold text-emerald-700 uppercase tracking-wider">
                     Selected
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectPhone(null)
+                      if (typeof window !== 'undefined') {
+                        localStorage.removeItem('screencare_selected_phone')
+                      }
+                    }}
+                    className="ml-2 text-[11px] font-semibold text-gray-400 hover:text-gray-700 bg-transparent border-none cursor-pointer p-0"
+                  >
+                    Clear
+                  </button>
                 </div>
                 <div className="text-sm sm:text-base font-extrabold text-gray-900 truncate">
                   {selectedPhone.brand} {selectedPhone.model}

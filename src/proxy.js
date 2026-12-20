@@ -62,6 +62,14 @@ export function proxy(request) {
     return NextResponse.rewrite(new URL(`${targetPath}${search}`, request.url))
   }
 
+  if (
+    (hostname === 'apexguard.cv' || hostname === 'www.apexguard.cv') &&
+    (pathname === '/admin' || pathname.startsWith('/admin/'))
+  ) {
+    const stripped = pathname.slice('/admin'.length) || '/'
+    return NextResponse.redirect(new URL(`${stripped}${search}`, 'https://admin.apexguard.cv'))
+  }
+
   if (isVendorHost) {
     if (pathname === '/vendor' || pathname.startsWith('/vendor/')) {
       const stripped = pathname.slice('/vendor'.length) || '/'

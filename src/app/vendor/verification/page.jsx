@@ -88,6 +88,41 @@ export default function VendorVerificationPage() {
     e.target.value = ''
   }
 
+  const [uploadingReqId, setUploadingReqId] = useState(null)
+
+  const handleRequestedDocUpload = (requestId, file) => {
+    if (!file) return
+    if (file.size > 5 * 1024 * 1024) {
+      setError(`"${file.name}" exceeds 5 MB. Please upload a smaller file.`)
+      return
+    }
+    setError('')
+    setSuccess('')
+    setUploadingReqId(requestId)
+    const reader = new FileReader()
+    reader.onload = async () => {
+      try {
+        const res = await vendorFetch(`/api/vendor/verification/requests/${requestId}/upload`, {
+          method: 'POST',
+          body: JSON.stringify({
+            name: file.name,
+            mimeType: file.type,
+            size: file.size,
+            urlOrData: typeof reader.result === 'string' ? reader.result : '',
+          }),
+        })
+        setVendor(res.vendor)
+        setVerification(res.verification)
+        setSuccess(res.message || 'Requested document uploaded!')
+      } catch (err) {
+        setError(err.message || 'Failed to upload requested document.')
+      } finally {
+        setUploadingReqId(null)
+      }
+    }
+    reader.readAsDataURL(file)
+  }
+
   const handleSubmit = async (e) => {
     e.preventDefault()
     setError('')
@@ -173,6 +208,80 @@ export default function VendorVerificationPage() {
                   Requested documents: {verification.requestedDocuments}
                 </p>
               )}
+            </div>
+          )}
+
+          {/* Admin Specific Document Requests */}
+          {verification?.documentRequests?.length > 0 && (
+            <div className="space-y-3">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-600 m-0">
+                Admin Document Requests
+              </h3>
+              <div className="space-y-3">
+                {verification.documentRequests.map((reqItem) => {
+                  const reqStatus = reqItem.status || 'PENDING_SUBMISSION'
+                  const canUpload = ['PENDING_SUBMISSION', 'REJECTED'].includes(reqStatus)
+                  const badgeStyle =
+                    reqStatus === 'APPROVED'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : reqStatus === 'REJECTED'
+                        ? 'bg-rose-50 text-rose-700 border-rose-200'
+                        : reqStatus === 'SUBMITTED' || reqStatus === 'UNDER_REVIEW'
+                          ? 'bg-blue-50 text-blue-700 border-blue-200'
+                          : 'bg-amber-50 text-amber-800 border-amber-200'
+                  return (
+                    <div
+                      key={reqItem._id}
+                      className="rounded-2xl border border-zinc-200 bg-zinc-50/70 p-4 space-y-2.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-sm font-bold text-zinc-900">{reqItem.documentName}</div>
+                          <div className="text-[11px] text-zinc-400">
+                            Requested on {new Date(reqItem.requestedAt).toLocaleDateString('en-IN')}
+                          </div>
+                        </div>
+                        <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${badgeStyle}`}>
+                          {reqStatus.replace(/_/g, ' ')}
+                        </span>
+                      </div>
+                      <p className="text-xs text-zinc-700 m-0">{reqItem.description}</p>
+                      {reqItem.reviewNote && (
+                        <p className="text-xs font-semibold text-rose-700 m-0">
+                          Admin Note: {reqItem.reviewNote}
+                        </p>
+                      )}
+                      {reqItem.uploadedDocument?.name && (
+                        <div className="text-[11px] text-zinc-600">
+                          Uploaded: <strong>{reqItem.uploadedDocument.name}</strong>
+                        </div>
+                      )}
+                      {canUpload && (
+                        <label className="inline-flex items-center gap-2 rounded-xl bg-[#2563EB] hover:bg-[#1d4ed8] px-3.5 py-2 text-xs font-semibold text-white cursor-pointer">
+                          <span>
+                            {uploadingReqId === reqItem._id
+                              ? 'Uploading...'
+                              : reqStatus === 'REJECTED'
+                                ? 'Resubmit Document'
+                                : 'Upload Requested Document'}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/*,.pdf"
+                            disabled={uploadingReqId === reqItem._id}
+                            onChange={(e) => {
+                              const f = e.target.files?.[0]
+                              if (f) handleRequestedDocUpload(reqItem._id, f)
+                              e.target.value = ''
+                            }}
+                            className="hidden"
+                          />
+                        </label>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
             </div>
           )}
 

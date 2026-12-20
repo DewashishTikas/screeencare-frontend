@@ -165,6 +165,57 @@ export default function AdminVendorsPage() {
     }
   }
 
+  const handleRequestDocument = async (vendorId, documentName, description) => {
+    if (!documentName?.trim() || !description?.trim()) {
+      showToast('error', 'Document name and description are required.')
+      return
+    }
+    try {
+      const res = await adminFetch(`/admin/vendors/${vendorId}/request-document`, {
+        method: 'POST',
+        body: JSON.stringify({
+          documentName: documentName.trim(),
+          description: description.trim(),
+        }),
+      })
+      setVendors((curr) =>
+        curr.map((v) =>
+          v._id === vendorId
+            ? {
+                ...v,
+                ...res.vendor,
+                verificationRecord: res.verificationRecord,
+                documents: res.verificationRecord?.documents || v.documents,
+              }
+            : v
+        )
+      )
+      setDocRequestModal(null)
+      showToast('success', `Document request sent for "${documentName.trim()}".`)
+    } catch (err) {
+      showToast('error', err.message || 'Failed to send document request')
+    }
+  }
+
+  const handleReviewDocRequest = async (vendorId, requestId, status, reviewNote = '') => {
+    try {
+      const res = await adminFetch(`/admin/vendors/${vendorId}/document-requests/${requestId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status, reviewNote }),
+      })
+      setVendors((curr) =>
+        curr.map((v) =>
+          v._id === vendorId
+            ? { ...v, verificationRecord: res.verificationRecord }
+            : v
+        )
+      )
+      showToast('success', `Document request marked as ${status}.`)
+    } catch (err) {
+      showToast('error', err.message || 'Failed to update document request')
+    }
+  }
+
   const counts = useMemo(() => {
     return {
       all: vendors.length,
@@ -476,6 +527,66 @@ export default function AdminVendorsPage() {
                   </label>
                 </div>
 
+                {/* Requested Documents Tracker */}
+                {vendor.verificationRecord?.documentRequests?.length > 0 && (
+                  <div className="border-t border-slate-100 pt-3 space-y-2">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      Requested Additional Documents
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                      {vendor.verificationRecord.documentRequests.map((reqItem) => (
+                        <div
+                          key={reqItem._id}
+                          className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-slate-900">{reqItem.documentName}</span>
+                            <span className="rounded-full px-2 py-0.5 text-[10px] font-bold bg-white border border-slate-200 text-slate-700">
+                              {String(reqItem.status || 'PENDING_SUBMISSION').replace(/_/g, ' ')}
+                            </span>
+                          </div>
+                          <p className="text-slate-600 m-0">{reqItem.description}</p>
+                          {reqItem.uploadedDocument?.urlOrData && (
+                            <div className="flex flex-wrap items-center gap-2 pt-1">
+                              <a
+                                href={reqItem.uploadedDocument.urlOrData}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[11px] font-semibold text-[#2563EB] hover:underline"
+                              >
+                                View Uploaded ({reqItem.uploadedDocument.name})
+                              </a>
+                              {reqItem.status !== 'APPROVED' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleReviewDocRequest(vendor._id, reqItem._id, 'APPROVED')}
+                                  className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold border-none cursor-pointer"
+                                >
+                                  Approve Doc
+                                </button>
+                              )}
+                              {reqItem.status !== 'REJECTED' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const note = window.prompt('Reason for rejecting this document:', reqItem.reviewNote || 'Document unclear, please re-upload');
+                                    if (note !== null) {
+                                      handleReviewDocRequest(vendor._id, reqItem._id, 'REJECTED', note);
+                                    }
+                                  }}
+                                  className="px-2 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold border-none cursor-pointer"
+                                >
+                                  Reject Doc
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {vendor.rejectionReason &&
                   ['REJECTED', 'RESUBMISSION_REQUIRED'].includes(normStatus(vendor.verificationStatus)) && (
                   <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2 text-xs text-rose-700">
@@ -742,15 +853,13 @@ export default function AdminVendorsPage() {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  handleDecision(
+                onClick={() =>
+                  handleRequestDocument(
                     docRequestModal._id,
-                    'RESUBMISSION_REQUIRED',
-                    docRequestNote || 'Please upload the requested verification documents.',
-                    { requestedDocuments: requestedDocsText }
+                    requestedDocsText,
+                    docRequestNote
                   )
-                  setDocRequestModal(null)
-                }}
+                }
                 className="rounded-xl bg-orange-600 px-4 py-2 text-xs font-semibold text-white hover:bg-orange-700 border-none cursor-pointer"
               >
                 Send Document Request

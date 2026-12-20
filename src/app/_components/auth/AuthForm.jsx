@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import GoogleButton from '../GoogleButton'
 import { useAuth } from '../../_context/AuthContext'
 import { getVendorPortalUrl } from '../../_lib/vendorRouting'
+import { getAdminPortalUrl } from '../../admin/_lib/adminPaths'
 
 function formatAuthError(payload, fallback) {
   if (!payload) return fallback
@@ -96,7 +97,7 @@ export default function AuthForm({ mode = 'signup' }) {
                     setSuccessMessage('Signed in with Google successfully!')
                     const target =
                       authUser?.role === 'admin'
-                        ? '/admin'
+                        ? getAdminPortalUrl('/')
                         : authUser?.role === 'technician'
                           ? '/technician'
                           : authUser?.role === 'vendor'
@@ -218,7 +219,7 @@ export default function AuthForm({ mode = 'signup' }) {
           const rawRedirect = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('redirect') || '/' : '/'
           const target =
             authUser?.role === 'admin'
-              ? '/admin'
+              ? getAdminPortalUrl('/')
               : authUser?.role === 'technician'
                 ? '/technician'
                 : authUser?.role === 'vendor' && rawRedirect === '/'
@@ -300,7 +301,7 @@ export default function AuthForm({ mode = 'signup' }) {
       const rawRedirect = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('redirect') || '/' : '/'
       const target =
         authUser?.role === 'admin'
-          ? '/admin'
+          ? getAdminPortalUrl('/')
           : authUser?.role === 'technician'
             ? '/technician'
             : authUser?.role === 'vendor' && rawRedirect === '/'

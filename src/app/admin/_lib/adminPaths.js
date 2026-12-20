@@ -24,3 +24,25 @@ export function adminHref(subPath = '/', isSubdomain = false) {
   }
   return normalized === '/' ? '/admin' : `/admin${normalized}`
 }
+
+export function getAdminPortalUrl(subPath = '/') {
+  const normalized = subPath.startsWith('/') ? subPath : `/${subPath}`
+  if (typeof window === 'undefined') return normalized
+
+  const envAdminUrl = process.env.NEXT_PUBLIC_ADMIN_URL
+  if (envAdminUrl && !window.location.hostname.includes('localhost')) {
+    return `${envAdminUrl.replace(/\/$/, '')}${normalized}`
+  }
+
+  const { protocol, hostname, port } = window.location
+  const portPart = port ? `:${port}` : ''
+  const lowerHost = hostname.toLowerCase()
+
+  if (lowerHost.startsWith('admin.')) {
+    return normalized
+  }
+  if (lowerHost === 'apexguard.cv' || lowerHost.endsWith('.apexguard.cv')) {
+    return `${protocol}//admin.apexguard.cv${portPart}${normalized}`
+  }
+  return normalized === '/' ? '/admin' : `/admin${normalized}`
+}

@@ -31,20 +31,14 @@ const CATEGORY_PRESETS = {
   'Tempered Glass': {
     features: ['9H Hardness', 'Oleophobic Coating', 'Bubble-Free Adhesive', 'HD Clarity', '2.5D Curved Edge'],
     specifications: { Hardness: '9H', Thickness: '0.33mm', Clarity: '99.9% HD', Edge: '2.5D Rounded' },
-    finish: 'glossy',
-    kitItems: ['Tempered Glass', 'Wet & Dry Wipes', 'Dust Absorber Sticker'],
   },
   'Flip Cover': {
     features: ['360° Protection', 'Magnetic Closure', 'Card Slot Pocket', 'Built-in Kickstand', 'Shockproof Inner Shell'],
     specifications: { Material: 'PU Leather + TPU', Closure: 'Magnetic Flap', Kickstand: 'Yes' },
-    finish: 'matte',
-    kitItems: ['Flip Cover Case'],
   },
   'Decorate Me Kit': {
     features: ['Precision Cut', 'Zero Residue Removal', 'Scratch Resistant', 'Waterproof Vinyl'],
     specifications: { Material: '3M Premium Vinyl', Thickness: '0.2mm', Removal: 'Residue-Free' },
-    finish: 'matte',
-    kitItems: ['Back Skin', 'Camera Ring Guard', 'Cleaning Kit', 'Application Squeegee'],
   },
 }
 
@@ -87,29 +81,22 @@ const EMPTY_FORM = {
   phoneModelId: '',
   compatibleModels: '',
   wholesalePrice: '',
-  moq: 10,
   stockQuantity: 50,
   lowStockThreshold: 10,
-  imagesText: '',
+  uploadedImages: [],
   description: '',
   featuresText: '',
   specificationsText: '',
-  finish: '',
-  theme: '',
-  kitItemsText: '',
-  stickerEnabled: false,
-  stickerId: '',
-  stickerName: '',
-  stickerImage: '',
-  stickerQty: 1,
 }
 
 function ProductsContent({ entitlements }) {
   const searchParams = useSearchParams()
   const [products, setProducts] = useState([])
   const [catalogCategories, setCatalogCategories] = useState([])
+  const [catalogBrands, setCatalogBrands] = useState([])
+  const [allBrands, setAllBrands] = useState([])
   const [catalogPhoneModels, setCatalogPhoneModels] = useState([])
-  const [catalogStickers, setCatalogStickers] = useState([])
+  const [allPhoneModels, setAllPhoneModels] = useState([])
   const [limits, setLimits] = useState({
     products: entitlements?.productLimit || 50,
     imagesPerProduct: entitlements?.imagesPerProduct || 5,
@@ -117,12 +104,21 @@ function ProductsContent({ entitlements }) {
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('All')
+  const [brandFilter, setBrandFilter] = useState('')
+  const [modelFilter, setModelFilter] = useState('')
   const [toast, setToast] = useState(null)
 
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState(null)
   const [form, setForm] = useState(EMPTY_FORM)
   const [saving, setSaving] = useState(false)
+  const [uploadingImages, setUploadingImages] = useState(false)
+
+  // Add Phone Model Modal state
+  const [modelModalOpen, setModelModalOpen] = useState(false)
+  const [newModelForm, setNewModelForm] = useState({ brandId: '', name: '', image: '', imagePublicId: '' })
+  const [uploadingModelImage, setUploadingModelImage] = useState(false)
+  const [savingModel, setSavingModel] = useState(false)
 
   const showToast = (type, message) => {
     setToast({ type, message })
@@ -140,8 +136,10 @@ function ProductsContent({ entitlements }) {
         setProducts(res.products || [])
         if (res.limits) setLimits(res.limits)
         setCatalogCategories(optRes.categories || [])
+        setCatalogBrands(optRes.brands || [])
+        setAllBrands(optRes.allBrands || optRes.brands || [])
         setCatalogPhoneModels(optRes.phoneModels || [])
-        setCatalogStickers(optRes.stickers || [])
+        setAllPhoneModels(optRes.allPhoneModels || optRes.phoneModels || [])
       })
       .catch((err) => {
         if (active) showToast('error', err.message || 'Failed to load products')
@@ -187,31 +185,125 @@ function ProductsContent({ entitlements }) {
 
   const openEdit = (p) => {
     setEditing(p)
+    const imgs = (p.images || []).map((url, idx) => ({
+      url,
+      publicId: p.imagePublicIds?.[idx] || '',
+    }))
     setForm({
       name: p.name || '',
       sku: p.sku || '',
       category: p.category || 'Tempered Glass',
-      categoryId: p.categoryId || '',
-      phoneModelId: p.phoneModelId || '',
+      categoryId: p.categoryId?._id || p.categoryId || '',
+      phoneModelId: p.phoneModelId?._id || p.phoneModelId || '',
       compatibleModels: (p.compatibleModels || []).join(', '),
       wholesalePrice: String(p.wholesalePrice || ''),
-      moq: p.moq || 10,
       stockQuantity: p.stockQuantity ?? 0,
       lowStockThreshold: p.lowStockThreshold ?? 10,
-      imagesText: (p.images || []).join('\n'),
+      uploadedImages: imgs,
       description: p.description || '',
       featuresText: Array.isArray(p.features) ? p.features.join(', ') : '',
       specificationsText: formatSpecsInput(p.specifications),
-      finish: p.finish || '',
-      theme: p.theme || '',
-      kitItemsText: Array.isArray(p.kitItems) ? p.kitItems.join(', ') : '',
-      stickerEnabled: Boolean(p.deliverableSticker?.enabled),
-      stickerId: p.deliverableSticker?.stickerId || '',
-      stickerName: p.deliverableSticker?.name || '',
-      stickerImage: p.deliverableSticker?.image || '',
-      stickerQty: p.deliverableSticker?.quantity || 1,
     })
     setModalOpen(true)
+  }
+
+  const readFileAsDataUrl = (file) =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '')
+      reader.onerror = () => reject(new Error('Failed to read file'))
+      reader.readAsDataURL(file)
+    })
+
+  const handleProductImagesUpload = async (e) => {
+    const files = Array.from(e.target.files || [])
+    e.target.value = ''
+    if (!files.length) return
+    if (form.uploadedImages.length + files.length > limits.imagesPerProduct) {
+      showToast('error', `Your plan allows up to ${limits.imagesPerProduct} images per product.`)
+      return
+    }
+    const oversized = files.find((f) => f.size > 5 * 1024 * 1024)
+    if (oversized) {
+      showToast('error', `"${oversized.name}" exceeds 5 MB.`)
+      return
+    }
+
+    setUploadingImages(true)
+    try {
+      const uploaded = []
+      for (const file of files) {
+        const fileData = await readFileAsDataUrl(file)
+        const res = await vendorFetch('/api/vendor/upload-image', {
+          method: 'POST',
+          body: JSON.stringify({ fileData, folder: 'apexguard/products' }),
+        })
+        uploaded.push({ url: res.url, publicId: res.publicId })
+      }
+      setForm((prev) => ({
+        ...prev,
+        uploadedImages: [...prev.uploadedImages, ...uploaded],
+      }))
+      showToast('success', `${uploaded.length} image(s) uploaded to Cloudinary.`)
+    } catch (err) {
+      showToast('error', err.message || 'Cloudinary upload failed')
+    } finally {
+      setUploadingImages(false)
+    }
+  }
+
+  const handlePhoneModelImageUpload = async (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    if (file.size > 5 * 1024 * 1024) {
+      showToast('error', 'Phone model image must be under 5 MB.')
+      return
+    }
+    setUploadingModelImage(true)
+    try {
+      const fileData = await readFileAsDataUrl(file)
+      const res = await vendorFetch('/api/vendor/upload-image', {
+        method: 'POST',
+        body: JSON.stringify({ fileData, folder: 'apexguard/phone-models' }),
+      })
+      setNewModelForm((prev) => ({
+        ...prev,
+        image: res.url,
+        imagePublicId: res.publicId,
+      }))
+      showToast('success', 'Phone model image uploaded to Cloudinary.')
+    } catch (err) {
+      showToast('error', err.message || 'Cloudinary upload failed')
+    } finally {
+      setUploadingModelImage(false)
+    }
+  }
+
+  const handleCreatePhoneModel = async (e) => {
+    e.preventDefault()
+    setSavingModel(true)
+    try {
+      const res = await vendorFetch('/api/vendor/phone-models', {
+        method: 'POST',
+        body: JSON.stringify(newModelForm),
+      })
+      const created = res.phoneModel
+      setAllPhoneModels((prev) => [...prev, created])
+      setCatalogPhoneModels((prev) => [...prev, created])
+      setForm((prev) => ({
+        ...prev,
+        phoneModelId: created._id,
+        compatibleModels: prev.compatibleModels || `${created.brandId?.name ? created.brandId.name + ' ' : ''}${created.name}`,
+      }))
+      setModelModalOpen(false)
+      setNewModelForm({ brandId: '', name: '', image: '', imagePublicId: '' })
+      showToast('success', `Phone model "${created.name}" added.`)
+    } catch (err) {
+      showToast('error', err.message || 'Failed to add phone model')
+    } finally {
+      setSavingModel(false)
+    }
   }
 
   const applyCategoryPreset = () => {
@@ -224,17 +316,13 @@ function ProductsContent({ entitlements }) {
       ...prev,
       featuresText: preset.features.join(', '),
       specificationsText: formatSpecsInput(preset.specifications),
-      finish: prev.finish || preset.finish || '',
-      kitItemsText: preset.kitItems.join(', '),
     }))
   }
 
   const handleSave = async (e) => {
     e.preventDefault()
-    const images = form.imagesText
-      .split(/\n|,/)
-      .map((s) => s.trim())
-      .filter(Boolean)
+    const images = form.uploadedImages.map((img) => img.url).filter(Boolean)
+    const imagePublicIds = form.uploadedImages.map((img) => img.publicId).filter(Boolean)
 
     if (images.length > limits.imagesPerProduct) {
       showToast('error', `Your plan allows up to ${limits.imagesPerProduct} images per product.`)
@@ -251,25 +339,13 @@ function ProductsContent({ entitlements }) {
         phoneModelId: form.phoneModelId || undefined,
         compatibleModels: form.compatibleModels,
         wholesalePrice: Number(form.wholesalePrice),
-        moq: Number(form.moq),
         stockQuantity: Number(form.stockQuantity),
         lowStockThreshold: Number(form.lowStockThreshold),
         images,
+        imagePublicIds,
         description: form.description,
         features: parseListInput(form.featuresText),
         specifications: parseSpecsInput(form.specificationsText),
-        finish: form.finish || null,
-        theme: form.theme?.trim() || null,
-        kitItems: parseListInput(form.kitItemsText),
-        deliverableSticker: form.stickerEnabled
-          ? {
-              enabled: true,
-              stickerId: form.stickerId || null,
-              name: form.stickerName.trim(),
-              image: form.stickerImage.trim(),
-              quantity: Math.max(1, Number(form.stickerQty) || 1),
-            }
-          : { enabled: false },
       }
       if (editing) {
         const res = await vendorFetch(`/api/vendor/products/${editing._id}`, {
@@ -321,17 +397,32 @@ function ProductsContent({ entitlements }) {
     }
   }
 
+  const modelsForSelectedBrand = useMemo(() => {
+    if (!brandFilter) return catalogPhoneModels
+    return catalogPhoneModels.filter(
+      (m) => String(m.brandId?._id || m.brandId || '') === brandFilter
+    )
+  }, [catalogPhoneModels, brandFilter])
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     return products.filter((p) => {
       if (categoryFilter !== 'All' && p.category !== categoryFilter) return false
+      if (brandFilter) {
+        const pBrandId = String(p.phoneBrandId?._id || p.phoneBrandId || p.phoneModelId?.brandId || '')
+        if (pBrandId !== brandFilter) return false
+      }
+      if (modelFilter) {
+        const pModelId = String(p.phoneModelId?._id || p.phoneModelId || '')
+        if (pModelId !== modelFilter) return false
+      }
       if (!q) return true
       return (
         String(p.name || '').toLowerCase().includes(q) ||
         String(p.sku || '').toLowerCase().includes(q)
       )
     })
-  }, [products, search, categoryFilter])
+  }, [products, search, categoryFilter, brandFilter, modelFilter])
 
   if (loading) {
     return (
@@ -350,14 +441,24 @@ function ProductsContent({ entitlements }) {
             {usedCount}/{limits.products} active listings used • Max {limits.imagesPerProduct} images/product
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openCreate}
-          className="inline-flex items-center gap-1.5 rounded-full bg-[#4361EE] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#3451de] border-none cursor-pointer"
-        >
-          <Plus className="h-4 w-4" />
-          Add Product
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setModelModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-zinc-300 bg-white px-4 py-2.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 cursor-pointer"
+          >
+            <Plus className="h-4 w-4" />
+            Add Phone Model
+          </button>
+          <button
+            type="button"
+            onClick={openCreate}
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#4361EE] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#3451de] border-none cursor-pointer"
+          >
+            <Plus className="h-4 w-4" />
+            Add Product
+          </button>
+        </div>
       </div>
 
       {atOrOverLimit && (
@@ -415,6 +516,36 @@ function ProductsContent({ entitlements }) {
             </option>
           ))}
         </select>
+        <select
+          value={brandFilter}
+          onChange={(e) => {
+            setBrandFilter(e.target.value)
+            setModelFilter('')
+          }}
+          className="rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-sm text-zinc-700"
+        >
+          <option value="">All Brands ({catalogBrands.length})</option>
+          {catalogBrands.map((b) => (
+            <option key={b._id} value={b._id}>
+              {b.name}
+            </option>
+          ))}
+        </select>
+        <select
+          value={modelFilter}
+          onChange={(e) => setModelFilter(e.target.value)}
+          className="rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-sm text-zinc-700"
+        >
+          <option value="">
+            {brandFilter ? 'All Models for Brand' : 'All Phone Models'} ({modelsForSelectedBrand.length})
+          </option>
+          {modelsForSelectedBrand.map((m) => (
+            <option key={m._id} value={m._id}>
+              {!brandFilter && m.brandId?.name ? `${m.brandId.name} ` : ''}
+              {m.name}
+            </option>
+          ))}
+        </select>
       </div>
 
       {filtered.length === 0 ? (
@@ -441,7 +572,6 @@ function ProductsContent({ entitlements }) {
                   <span className="text-lg font-extrabold text-zinc-950">
                     ₹{Number(p.wholesalePrice).toLocaleString('en-IN')}
                   </span>
-                  <span className="text-xs text-zinc-500">MOQ: {p.moq}</span>
                 </div>
               </div>
 
@@ -527,7 +657,7 @@ function ProductsContent({ entitlements }) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-zinc-700 mb-1">Category</label>
                   <select
@@ -557,23 +687,13 @@ function ProductsContent({ entitlements }) {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-zinc-700 mb-1">Wholesale Price (₹) *</label>
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1">Price (₹) *</label>
                   <input
                     required
                     type="number"
                     min={1}
                     value={form.wholesalePrice}
                     onChange={(e) => setForm({ ...form, wholesalePrice: e.target.value })}
-                    className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-700 mb-1">MOQ</label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={form.moq}
-                    onChange={(e) => setForm({ ...form, moq: e.target.value })}
                     className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm"
                   />
                 </div>
@@ -604,14 +724,23 @@ function ProductsContent({ entitlements }) {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                    Phone Model (Storefront Catalog)
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-zinc-700">
+                      Phone Model (Storefront Catalog)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setModelModalOpen(true)}
+                      className="text-[11px] font-semibold text-[#2563EB] hover:underline bg-transparent border-none cursor-pointer p-0"
+                    >
+                      + Add Phone Model
+                    </button>
+                  </div>
                   <select
                     value={form.phoneModelId}
                     onChange={(e) => {
                       const val = e.target.value
-                      const matched = catalogPhoneModels.find((m) => m._id === val)
+                      const matched = allPhoneModels.find((m) => m._id === val)
                       setForm({
                         ...form,
                         phoneModelId: val,
@@ -624,7 +753,7 @@ function ProductsContent({ entitlements }) {
                     className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm"
                   >
                     <option value="">Auto-match / Default model</option>
-                    {catalogPhoneModels.map((m) => (
+                    {allPhoneModels.map((m) => (
                       <option key={m._id} value={m._id}>
                         {m.brandId?.name ? `${m.brandId.name} ` : ''}
                         {m.name}
@@ -645,16 +774,49 @@ function ProductsContent({ entitlements }) {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                  Product Image URLs (max {limits.imagesPerProduct}, one per line)
-                </label>
-                <textarea
-                  rows={2}
-                  value={form.imagesText}
-                  onChange={(e) => setForm({ ...form, imagesText: e.target.value })}
-                  className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm"
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-semibold text-zinc-700">
+                    Product Images (Cloudinary Upload • max {limits.imagesPerProduct})
+                  </label>
+                  {uploadingImages && (
+                    <span className="text-[11px] font-semibold text-[#2563EB]">Uploading to Cloudinary...</span>
+                  )}
+                </div>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  disabled={uploadingImages || form.uploadedImages.length >= limits.imagesPerProduct}
+                  onChange={handleProductImagesUpload}
+                  className="block w-full text-xs text-zinc-600 file:mr-3 file:rounded-lg file:border-0 file:bg-[#2563EB] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-[#1d4ed8]"
                 />
+                {form.uploadedImages.length > 0 && (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
+                    {form.uploadedImages.map((img, idx) => (
+                      <div key={idx} className="relative rounded-xl border border-zinc-200 bg-zinc-50 p-1.5 space-y-1">
+                        <img src={img.url} alt={`Product ${idx + 1}`} className="w-full h-20 object-contain rounded-lg bg-white" />
+                        {img.publicId && (
+                          <div className="text-[10px] font-mono text-zinc-500 truncate" title={img.publicId}>
+                            ID: {img.publicId}
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setForm((prev) => ({
+                              ...prev,
+                              uploadedImages: prev.uploadedImages.filter((_, i) => i !== idx),
+                            }))
+                          }
+                          className="absolute top-1 right-1 rounded-full bg-white/90 border border-zinc-200 p-0.5 text-zinc-600 hover:text-rose-600 cursor-pointer"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div>
@@ -708,131 +870,6 @@ function ProductsContent({ entitlements }) {
                     />
                   </div>
                 </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-zinc-700 mb-1">Finish</label>
-                    <select
-                      value={form.finish}
-                      onChange={(e) => setForm({ ...form, finish: e.target.value })}
-                      className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs"
-                    >
-                      <option value="">None / Standard</option>
-                      <option value="matte">Matte</option>
-                      <option value="glossy">Glossy</option>
-                      <option value="carbon">Carbon</option>
-                      <option value="metallic">Metallic</option>
-                      <option value="custom">Custom</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-zinc-700 mb-1">Theme</label>
-                    <input
-                      type="text"
-                      value={form.theme}
-                      onChange={(e) => setForm({ ...form, theme: e.target.value })}
-                      placeholder="e.g. Cyber Matte"
-                      className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                      Kit Items (Decorate Me Kit)
-                    </label>
-                    <input
-                      type="text"
-                      value={form.kitItemsText}
-                      onChange={(e) => setForm({ ...form, kitItemsText: e.target.value })}
-                      placeholder="Back Skin, Camera Guard"
-                      className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Deliverable Sticker */}
-              <div className="rounded-2xl border border-zinc-200 bg-zinc-50/70 p-3.5 space-y-3">
-                <label className="flex items-center gap-2.5 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={form.stickerEnabled}
-                    onChange={(e) => setForm({ ...form, stickerEnabled: e.target.checked })}
-                    className="h-4 w-4 rounded border-zinc-300 text-[#2563EB]"
-                  />
-                  <span className="text-xs font-bold text-zinc-900">
-                    Include a sticker to deliver with this product
-                  </span>
-                </label>
-
-                {form.stickerEnabled && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                    {catalogStickers.length > 0 && (
-                      <div className="sm:col-span-2">
-                        <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                          Select Existing Catalog Sticker (optional)
-                        </label>
-                        <select
-                          value={form.stickerId}
-                          onChange={(e) => {
-                            const id = e.target.value
-                            const found = catalogStickers.find((s) => s._id === id)
-                            setForm({
-                              ...form,
-                              stickerId: id,
-                              stickerName: found ? found.name : form.stickerName,
-                              stickerImage: found?.image ? found.image : form.stickerImage,
-                            })
-                          }}
-                          className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs"
-                        >
-                          <option value="">Custom sticker details below</option>
-                          {catalogStickers.map((s) => (
-                            <option key={s._id} value={s._id}>
-                              {s.name} {s.theme ? `(${s.theme})` : ''}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
-                    <div>
-                      <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                        Sticker Name *
-                      </label>
-                      <input
-                        required={form.stickerEnabled}
-                        type="text"
-                        value={form.stickerName}
-                        onChange={(e) => setForm({ ...form, stickerName: e.target.value })}
-                        placeholder="e.g. ApexGuard Cyber Sticker Pack"
-                        className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                        Sticker Quantity per Order
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        value={form.stickerQty}
-                        onChange={(e) => setForm({ ...form, stickerQty: e.target.value })}
-                        className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs"
-                      />
-                    </div>
-                    <div className="sm:col-span-2">
-                      <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                        Sticker Image URL (optional)
-                      </label>
-                      <input
-                        type="url"
-                        value={form.stickerImage}
-                        onChange={(e) => setForm({ ...form, stickerImage: e.target.value })}
-                        placeholder="https://..."
-                        className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs"
-                      />
-                    </div>
-                  </div>
-                )}
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
@@ -849,6 +886,101 @@ function ProductsContent({ entitlements }) {
                   className="rounded-full bg-[#4361EE] px-6 py-2 text-xs font-semibold text-white hover:bg-[#3451de] border-none cursor-pointer"
                 >
                   {saving ? 'Saving...' : 'Save Product'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {modelModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setModelModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl bg-white p-6 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
+              <h2 className="text-lg font-bold text-zinc-950 m-0">Add Phone Model</h2>
+              <button
+                type="button"
+                onClick={() => setModelModalOpen(false)}
+                className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-100 bg-transparent border-none cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={handleCreatePhoneModel} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-zinc-700 mb-1">Phone Brand *</label>
+                <select
+                  required
+                  value={newModelForm.brandId}
+                  onChange={(e) => setNewModelForm({ ...newModelForm, brandId: e.target.value })}
+                  className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm"
+                >
+                  <option value="">Select brand</option>
+                  {allBrands.map((b) => (
+                    <option key={b._id} value={b._id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-zinc-700 mb-1">Phone Model Name *</label>
+                <input
+                  required
+                  type="text"
+                  value={newModelForm.name}
+                  onChange={(e) => setNewModelForm({ ...newModelForm, name: e.target.value })}
+                  placeholder="e.g. iPhone 16 Pro Max"
+                  className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-semibold text-zinc-700">
+                    Phone Model Image (Cloudinary)
+                  </label>
+                  {uploadingModelImage && (
+                    <span className="text-[11px] font-semibold text-[#2563EB]">Uploading...</span>
+                  )}
+                </div>
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={uploadingModelImage}
+                  onChange={handlePhoneModelImageUpload}
+                  className="block w-full text-xs text-zinc-600 file:mr-3 file:rounded-lg file:border-0 file:bg-[#2563EB] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
+                />
+                {newModelForm.image && (
+                  <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-2 space-y-1">
+                    <img src={newModelForm.image} alt="Model preview" className="w-full h-24 object-contain rounded-lg bg-white" />
+                    {newModelForm.imagePublicId && (
+                      <div className="text-[10px] font-mono text-zinc-500 truncate">
+                        ID: {newModelForm.imagePublicId}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setModelModalOpen(false)}
+                  className="rounded-full border border-zinc-200 bg-white px-5 py-2 text-xs font-semibold text-zinc-700 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingModel || uploadingModelImage}
+                  className="rounded-full bg-[#4361EE] px-6 py-2 text-xs font-semibold text-white hover:bg-[#3451de] border-none cursor-pointer disabled:opacity-50"
+                >
+                  {savingModel ? 'Adding...' : 'Save Phone Model'}
                 </button>
               </div>
             </form>
