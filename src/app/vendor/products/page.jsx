@@ -19,29 +19,6 @@ import VendorShell from '../_components/VendorShell'
 import { vendorFetch } from '../../_lib/vendorApi'
 import { vendorPath } from '../../_lib/vendorRouting'
 
-const CATEGORIES = [
-  'Tempered Glass',
-  'Flip Cover',
-  'Decorate Me Kit',
-  'Camera Lens Guard',
-  'Other',
-]
-
-const CATEGORY_PRESETS = {
-  'Tempered Glass': {
-    features: ['9H Hardness', 'Oleophobic Coating', 'Bubble-Free Adhesive', 'HD Clarity', '2.5D Curved Edge'],
-    specifications: { Hardness: '9H', Thickness: '0.33mm', Clarity: '99.9% HD', Edge: '2.5D Rounded' },
-  },
-  'Flip Cover': {
-    features: ['360° Protection', 'Magnetic Closure', 'Card Slot Pocket', 'Built-in Kickstand', 'Shockproof Inner Shell'],
-    specifications: { Material: 'PU Leather + TPU', Closure: 'Magnetic Flap', Kickstand: 'Yes' },
-  },
-  'Decorate Me Kit': {
-    features: ['Precision Cut', 'Zero Residue Removal', 'Scratch Resistant', 'Waterproof Vinyl'],
-    specifications: { Material: '3M Premium Vinyl', Thickness: '0.2mm', Removal: 'Residue-Free' },
-  },
-}
-
 function parseListInput(text) {
   return String(text || '')
     .split(/[\n,]+/)
@@ -76,7 +53,7 @@ function formatSpecsInput(specs) {
 const EMPTY_FORM = {
   name: '',
   sku: '',
-  category: 'Tempered Glass',
+  category: '',
   categoryId: '',
   phoneModelId: '',
   compatibleModels: '',
@@ -186,7 +163,12 @@ function ProductsContent({ entitlements }) {
       return
     }
     setEditing(null)
-    setForm(EMPTY_FORM)
+    const firstCat = catalogCategories[0]
+    setForm({
+      ...EMPTY_FORM,
+      categoryId: firstCat?._id || '',
+      category: firstCat?.name || '',
+    })
     setModalOpen(true)
   }
 
@@ -199,7 +181,7 @@ function ProductsContent({ entitlements }) {
     setForm({
       name: p.name || '',
       sku: p.sku || '',
-      category: p.category || 'Tempered Glass',
+      category: p.category || '',
       categoryId: p.categoryId?._id || p.categoryId || '',
       phoneModelId: p.phoneModelId?._id || p.phoneModelId || '',
       compatibleModels: (p.compatibleModels || []).join(', '),
@@ -340,19 +322,6 @@ function ProductsContent({ entitlements }) {
     } finally {
       setSavingModel(false)
     }
-  }
-
-  const applyCategoryPreset = () => {
-    const key = Object.keys(CATEGORY_PRESETS).find((k) =>
-      (form.category || '').toLowerCase().includes(k.toLowerCase())
-    )
-    const preset = CATEGORY_PRESETS[key || 'Tempered Glass']
-    if (!preset) return
-    setForm((prev) => ({
-      ...prev,
-      featuresText: preset.features.join(', '),
-      specificationsText: formatSpecsInput(preset.specifications),
-    }))
   }
 
   const handleSave = async (e) => {
@@ -553,10 +522,10 @@ function ProductsContent({ entitlements }) {
           onChange={(e) => setCategoryFilter(e.target.value)}
           className="rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-sm text-zinc-700"
         >
-          <option value="All">All Categories</option>
-          {CATEGORIES.map((c) => (
-            <option key={c} value={c}>
-              {c}
+          <option value="All">All Categories ({catalogCategories.length})</option>
+          {catalogCategories.map((c) => (
+            <option key={c._id} value={c.name}>
+              {c.name}
             </option>
           ))}
         </select>
@@ -705,29 +674,25 @@ function ProductsContent({ entitlements }) {
                 <div>
                   <label className="block text-xs font-semibold text-zinc-700 mb-1">Category</label>
                   <select
-                    value={form.categoryId || form.category}
+                    required
+                    value={form.categoryId}
                     onChange={(e) => {
                       const val = e.target.value
                       const matched = catalogCategories.find((c) => c._id === val)
-                      if (matched) {
-                        setForm({ ...form, categoryId: matched._id, category: matched.name })
-                      } else {
-                        setForm({ ...form, categoryId: '', category: val })
-                      }
+                      setForm({
+                        ...form,
+                        categoryId: val,
+                        category: matched?.name || '',
+                      })
                     }}
                     className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm"
                   >
-                    {catalogCategories.length > 0
-                      ? catalogCategories.map((c) => (
-                          <option key={c._id} value={c._id}>
-                            {c.name}
-                          </option>
-                        ))
-                      : CATEGORIES.map((c) => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        ))}
+                    <option value="">Select category</option>
+                    {catalogCategories.map((c) => (
+                      <option key={c._id} value={c._id}>
+                        {c.name}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
@@ -766,134 +731,113 @@ function ProductsContent({ entitlements }) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="block text-xs font-semibold text-zinc-700">
-                      Phone Model (Storefront Catalog)
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setModelModalOpen(true)}
-                      className="text-[11px] font-semibold text-[#2563EB] hover:underline bg-transparent border-none cursor-pointer p-0"
-                    >
-                      + Add Phone Model
-                    </button>
-                  </div>
-                  <select
-                    value={form.phoneModelId}
-                    onChange={(e) => {
-                      const val = e.target.value
-                      const matched = allPhoneModels.find((m) => m._id === val)
-                      setForm({
-                        ...form,
-                        phoneModelId: val,
-                        compatibleModels:
-                          matched && !form.compatibleModels
-                            ? `${matched.brandId?.name ? matched.brandId.name + ' ' : ''}${matched.name}`
-                            : form.compatibleModels,
-                      })
-                    }}
-                    className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm"
-                  >
-                    <option value="">Auto-match / Default model</option>
-                    {allPhoneModels.map((m) => (
-                      <option key={m._id} value={m._id}>
-                        {m.brandId?.name ? `${m.brandId.name} ` : ''}
-                        {m.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="relative">
-                  <label className="block text-xs font-semibold text-zinc-700 mb-1">
+              <div className="relative">
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-zinc-700">
                     Compatible Models (Search added models)
                   </label>
-                  <input
-                    type="text"
-                    value={compatSearch}
-                    onFocus={() => setCompatDropdownOpen(true)}
-                    onBlur={() => setTimeout(() => setCompatDropdownOpen(false), 180)}
-                    onChange={(e) => {
-                      setCompatSearch(e.target.value)
-                      setCompatDropdownOpen(true)
-                    }}
-                    placeholder="Search added phone models..."
-                    className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm"
-                  />
-                  {compatDropdownOpen && (
-                    <div className="absolute z-20 mt-1 max-h-44 w-full overflow-y-auto rounded-xl border border-zinc-200 bg-white shadow-lg">
-                      {allPhoneModels
-                        .filter((m) => {
-                          const label = `${m.brandId?.name ? m.brandId.name + ' ' : ''}${m.name}`.toLowerCase()
-                          return !compatSearch.trim() || label.includes(compatSearch.trim().toLowerCase())
-                        })
-                        .map((m) => {
-                          const label = `${m.brandId?.name ? m.brandId.name + ' ' : ''}${m.name}`
-                          const currentList = parseListInput(form.compatibleModels)
-                          const isAdded = currentList.includes(label)
-                          return (
-                            <button
-                              key={m._id}
-                              type="button"
-                              onMouseDown={(e) => {
-                                e.preventDefault()
-                                const nextList = isAdded
-                                  ? currentList.filter((item) => item !== label)
-                                  : [...currentList, label]
-                                setForm((prev) => ({
-                                  ...prev,
-                                  compatibleModels: nextList.join(', '),
-                                }))
-                                setCompatSearch('')
-                              }}
-                              className="w-full text-left px-3 py-2 text-xs hover:bg-blue-50 flex items-center justify-between bg-transparent border-none cursor-pointer"
-                            >
-                              <span className="font-medium text-zinc-800">{label}</span>
-                              {isAdded && (
-                                <span className="text-[10px] font-bold text-[#2563EB]">Selected</span>
-                              )}
-                            </button>
-                          )
-                        })}
-                      {allPhoneModels.filter((m) => {
+                  <button
+                    type="button"
+                    onClick={() => setModelModalOpen(true)}
+                    className="text-[11px] font-semibold text-[#2563EB] hover:underline bg-transparent border-none cursor-pointer p-0"
+                  >
+                    + Add Phone Model
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={compatSearch}
+                  onFocus={() => setCompatDropdownOpen(true)}
+                  onBlur={() => setTimeout(() => setCompatDropdownOpen(false), 180)}
+                  onChange={(e) => {
+                    setCompatSearch(e.target.value)
+                    setCompatDropdownOpen(true)
+                  }}
+                  placeholder="Search added phone models..."
+                  className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm"
+                />
+                {compatDropdownOpen && (
+                  <div className="absolute z-20 mt-1 max-h-44 w-full overflow-y-auto rounded-xl border border-zinc-200 bg-white shadow-lg">
+                    {allPhoneModels
+                      .filter((m) => {
                         const label = `${m.brandId?.name ? m.brandId.name + ' ' : ''}${m.name}`.toLowerCase()
                         return !compatSearch.trim() || label.includes(compatSearch.trim().toLowerCase())
-                      }).length === 0 && (
-                        <div className="px-3 py-2.5 text-xs text-zinc-400">
-                          No matching added models found.
-                        </div>
-                      )}
-                    </div>
-                  )}
-                  {parseListInput(form.compatibleModels).length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 mt-2">
-                      {parseListInput(form.compatibleModels).map((modelLabel) => (
-                        <span
-                          key={modelLabel}
-                          className="inline-flex items-center gap-1 rounded-full bg-blue-50 border border-blue-200 px-2.5 py-0.5 text-[11px] font-semibold text-[#102A56]"
-                        >
-                          {modelLabel}
+                      })
+                      .map((m) => {
+                        const label = `${m.brandId?.name ? m.brandId.name + ' ' : ''}${m.name}`
+                        const currentList = parseListInput(form.compatibleModels)
+                        const isAdded = currentList.includes(label)
+                        return (
                           <button
+                            key={m._id}
                             type="button"
-                            onClick={() => {
-                              const nextList = parseListInput(form.compatibleModels).filter(
-                                (item) => item !== modelLabel
-                              )
+                            onMouseDown={(e) => {
+                              e.preventDefault()
+                              const nextList = isAdded
+                                ? currentList.filter((item) => item !== label)
+                                : [...currentList, label]
+                              const firstMatched = allPhoneModels.find((pm) => {
+                                const pmLabel = `${pm.brandId?.name ? pm.brandId.name + ' ' : ''}${pm.name}`
+                                return pmLabel === nextList[0]
+                              })
                               setForm((prev) => ({
                                 ...prev,
                                 compatibleModels: nextList.join(', '),
+                                phoneModelId: firstMatched?._id || '',
                               }))
+                              setCompatSearch('')
                             }}
-                            className="text-zinc-500 hover:text-rose-600 bg-transparent border-none cursor-pointer p-0 leading-none"
+                            className="w-full text-left px-3 py-2 text-xs hover:bg-blue-50 flex items-center justify-between bg-transparent border-none cursor-pointer"
                           >
-                            ×
+                            <span className="font-medium text-zinc-800">{label}</span>
+                            {isAdded && (
+                              <span className="text-[10px] font-bold text-[#2563EB]">Selected</span>
+                            )}
                           </button>
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                        )
+                      })}
+                    {allPhoneModels.filter((m) => {
+                      const label = `${m.brandId?.name ? m.brandId.name + ' ' : ''}${m.name}`.toLowerCase()
+                      return !compatSearch.trim() || label.includes(compatSearch.trim().toLowerCase())
+                    }).length === 0 && (
+                      <div className="px-3 py-2.5 text-xs text-zinc-400">
+                        No matching added models found.
+                      </div>
+                    )}
+                  </div>
+                )}
+                {parseListInput(form.compatibleModels).length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 mt-2">
+                    {parseListInput(form.compatibleModels).map((modelLabel) => (
+                      <span
+                        key={modelLabel}
+                        className="inline-flex items-center gap-1 rounded-full bg-blue-50 border border-blue-200 px-2.5 py-0.5 text-[11px] font-semibold text-[#102A56]"
+                      >
+                        {modelLabel}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextList = parseListInput(form.compatibleModels).filter(
+                              (item) => item !== modelLabel
+                            )
+                            const firstMatched = allPhoneModels.find((pm) => {
+                              const pmLabel = `${pm.brandId?.name ? pm.brandId.name + ' ' : ''}${pm.name}`
+                              return pmLabel === nextList[0]
+                            })
+                            setForm((prev) => ({
+                              ...prev,
+                              compatibleModels: nextList.join(', '),
+                              phoneModelId: firstMatched?._id || '',
+                            }))
+                          }}
+                          className="text-zinc-500 hover:text-rose-600 bg-transparent border-none cursor-pointer p-0 leading-none"
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="space-y-2">
@@ -957,13 +901,6 @@ function ProductsContent({ entitlements }) {
                   <span className="text-xs font-bold uppercase tracking-wider text-[#102A56]">
                     Features &amp; Specifications Object
                   </span>
-                  <button
-                    type="button"
-                    onClick={applyCategoryPreset}
-                    className="rounded-lg bg-white border border-blue-200 px-2.5 py-1 text-[11px] font-semibold text-[#2563EB] hover:bg-blue-50 cursor-pointer"
-                  >
-                    Load {form.category} Preset
-                  </button>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

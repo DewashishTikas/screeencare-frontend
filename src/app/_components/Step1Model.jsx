@@ -24,61 +24,71 @@ export default function Step1Model({
   const searchParams = useSearchParams()
   const isInitialLoad = useRef(true)
 
-  const CATEGORIES = [
-    {
-      id: 'tempered-glass',
-      name: 'Tempered Glass',
-      icon: (
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-          <path d="M9 12l2 2 4-4" />
-        </svg>
-      ),
-    },
-    {
-      id: 'flip-cover',
-      name: 'Flip Cover',
-      icon: (
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <rect x="5" y="2" width="14" height="20" rx="3" />
-          <line x1="9" y1="2" x2="9" y2="22" />
-        </svg>
-      ),
-    },
-    {
-      id: '6b10f01d44e87755d2245207',
-      name: 'Decorate Me Kit',
-      icon: (
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M12 3l1.9 3.8 4.1.6-3 2.9.7 4.1L12 12.5 8.3 14.4l.7-4.1-3-2.9 4.1-.6L12 3z" />
-          <rect x="5" y="16" width="14" height="5" rx="1.5" />
-        </svg>
-      ),
-    },
-  ]
+  const [categories, setCategories] = useState([])
 
-  // 1. Fetch available brands on mount from backend
+  // 1. Fetch available brands & categories on mount from backend
   useEffect(() => {
-    async function fetchBrands() {
+    async function fetchCatalogMeta() {
       try {
         const backendUrl = process.env.NEXT_PUBLIC_BACKENDURL || 'http://localhost:4000'
-        const res = await fetch(`${backendUrl}/phone/brands`, {
-          method: 'GET',
-          headers: { 'Content-Type': 'application/json' },
-        })
-        if (res.ok) {
-          const json = await res.json()
+        const [brandRes, catRes] = await Promise.all([
+          fetch(`${backendUrl}/phone/brands`, {
+            method: 'GET',
+            headers: { 'Content-Type': 'application/json' },
+          }),
+          fetch(`${backendUrl}/phone/categories`, {
+            method: 'GET',
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        ])
+        if (brandRes.ok) {
+          const json = await brandRes.json()
           const brandData = Array.isArray(json) ? json : json.data || []
           const brandNames = brandData.map((b) => b.name).filter(Boolean)
           if (brandNames.length > 0) {
             setBrands(['All brands', ...brandNames])
           }
         }
+        if (catRes.ok) {
+          const catJson = await catRes.json()
+          const catData = Array.isArray(catJson) ? catJson : catJson.data || []
+          const mapped = catData.map((c) => {
+            const lower = (c.name || '').toLowerCase()
+            const id = lower.includes('decorate') || lower.includes('kit')
+              ? c._id
+              : lower.includes('flip')
+                ? 'flip-cover'
+                : lower.includes('glass') || lower.includes('tempered')
+                  ? 'tempered-glass'
+                  : c._id
+            return {
+              id,
+              name: c.name,
+              icon: lower.includes('flip') ? (
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="5" y="2" width="14" height="20" rx="3" />
+                  <line x1="9" y1="2" x2="9" y2="22" />
+                </svg>
+              ) : lower.includes('decorate') || lower.includes('kit') ? (
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 3l1.9 3.8 4.1.6-3 2.9.7 4.1L12 12.5 8.3 14.4l.7-4.1-3-2.9 4.1-.6L12 3z" />
+                  <rect x="5" y="16" width="14" height="5" rx="1.5" />
+                </svg>
+              ) : (
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                  <path d="M9 12l2 2 4-4" />
+                </svg>
+              ),
+            }
+          })
+          setCategories(mapped)
+        }
       } catch (err) {
-        console.error('Error fetching brands list:', err)
+        console.error('Error fetching brands/categories list:', err)
       }
     }
-    fetchBrands()
+    fetchCatalogMeta()
   }, [])
 
   // 2. Debounce search query changes by 350ms
@@ -371,7 +381,7 @@ export default function Step1Model({
           1. Select Category
         </label>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          {CATEGORIES.map((cat) => {
+          {categories.map((cat) => {
             const isCategoryActive = selectedCategory === cat.id
             return (
               <div

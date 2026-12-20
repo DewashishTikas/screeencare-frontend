@@ -46,6 +46,7 @@ export default function RootLayout({ children }) {
     >
       <head>
         <link rel="icon" href="logo.ico" />
+        
       </head>
       <body className="min-h-full flex flex-col font-sans">
         <AuthProvider>
@@ -59,6 +60,17 @@ export default function RootLayout({ children }) {
             </Suspense>
           </CartProvider>
         </AuthProvider>
+        <Script
+          src="https://www.googletagmanager.com/gtm.js?id=G-4HCVKQZ37Y"
+          strategy="afterInteractive"
+        />
+        <Script id="gtm-init" strategy="afterInteractive">
+          {`
+            window.dataLayer = window.dataLayer || [];
+            function gtag(){dataLayer.push(arguments);}
+            gtag('js', new Date());
+          `}
+        </Script>
         <Script
           src="https://checkout.razorpay.com/v1/checkout.js"
           strategy="afterInteractive"

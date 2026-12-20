@@ -7,7 +7,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import {
   LayoutDashboard,
   Package,
-  PlusCircle,
+  UploadCloud,
   Boxes,
   ShoppingBag,
   BarChart3,
@@ -31,6 +31,7 @@ import {
 const SIDEBAR_ITEMS = [
   { label: 'Overview', subPath: '/dashboard', icon: LayoutDashboard },
   { label: 'Products', subPath: '/products', icon: Package },
+  { label: 'Bulk Import', subPath: '/bulk-import', icon: UploadCloud },
   { label: 'Inventory', subPath: '/inventory', icon: Boxes },
   { label: 'Supply Orders', subPath: '/orders', icon: ShoppingBag },
   { label: 'Analytics', subPath: '/analytics', icon: BarChart3 },
