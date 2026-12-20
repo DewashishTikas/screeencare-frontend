@@ -113,12 +113,20 @@ function ProductsContent({ entitlements }) {
   const [form, setForm] = useState(EMPTY_FORM)
   const [saving, setSaving] = useState(false)
   const [uploadingImages, setUploadingImages] = useState(false)
+  const [compatSearch, setCompatSearch] = useState('')
+  const [compatDropdownOpen, setCompatDropdownOpen] = useState(false)
 
   // Add Phone Model Modal state
   const [modelModalOpen, setModelModalOpen] = useState(false)
   const [newModelForm, setNewModelForm] = useState({ brandId: '', name: '', image: '', imagePublicId: '' })
   const [uploadingModelImage, setUploadingModelImage] = useState(false)
   const [savingModel, setSavingModel] = useState(false)
+
+  // Add Phone Brand Modal state
+  const [brandModalOpen, setBrandModalOpen] = useState(false)
+  const [newBrandForm, setNewBrandForm] = useState({ name: '', logo: '', logoPublicId: '' })
+  const [uploadingBrandLogo, setUploadingBrandLogo] = useState(false)
+  const [savingBrand, setSavingBrand] = useState(false)
 
   const showToast = (type, message) => {
     setToast({ type, message })
@@ -277,6 +285,55 @@ function ProductsContent({ entitlements }) {
       showToast('error', err.message || 'Cloudinary upload failed')
     } finally {
       setUploadingModelImage(false)
+    }
+  }
+
+  const handleBrandLogoUpload = async (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    if (file.size > 5 * 1024 * 1024) {
+      showToast('error', 'Brand logo must be under 5 MB.')
+      return
+    }
+    setUploadingBrandLogo(true)
+    try {
+      const fileData = await readFileAsDataUrl(file)
+      const res = await vendorFetch('/api/vendor/upload-image', {
+        method: 'POST',
+        body: JSON.stringify({ fileData, folder: 'apexguard/phone-models' }),
+      })
+      setNewBrandForm((prev) => ({
+        ...prev,
+        logo: res.url,
+        logoPublicId: res.publicId,
+      }))
+      showToast('success', 'Brand logo uploaded to Cloudinary.')
+    } catch (err) {
+      showToast('error', err.message || 'Cloudinary upload failed')
+    } finally {
+      setUploadingBrandLogo(false)
+    }
+  }
+
+  const handleCreatePhoneBrand = async (e) => {
+    e.preventDefault()
+    setSavingBrand(true)
+    try {
+      const res = await vendorFetch('/api/vendor/phone-brands', {
+        method: 'POST',
+        body: JSON.stringify(newBrandForm),
+      })
+      const created = res.brand
+      setAllBrands((prev) => (prev.some((b) => b._id === created._id) ? prev : [...prev, created]))
+      setNewModelForm((prev) => ({ ...prev, brandId: created._id }))
+      setBrandModalOpen(false)
+      setNewBrandForm({ name: '', logo: '', logoPublicId: '' })
+      showToast('success', `Brand "${created.name}" ready.`)
+    } catch (err) {
+      showToast('error', err.message || 'Failed to add brand')
+    } finally {
+      setSavingBrand(false)
     }
   }
 
@@ -441,7 +498,15 @@ function ProductsContent({ entitlements }) {
             {usedCount}/{limits.products} active listings used • Max {limits.imagesPerProduct} images/product
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setBrandModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-zinc-300 bg-white px-4 py-2.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 cursor-pointer"
+          >
+            <Plus className="h-4 w-4" />
+            Add Brand
+          </button>
           <button
             type="button"
             onClick={() => setModelModalOpen(true)}
@@ -761,16 +826,94 @@ function ProductsContent({ entitlements }) {
                     ))}
                   </select>
                 </div>
-                <div>
+                <div className="relative">
                   <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                    Compatible Models (comma-separated)
+                    Compatible Models (Search added models)
                   </label>
                   <input
                     type="text"
-                    value={form.compatibleModels}
-                    onChange={(e) => setForm({ ...form, compatibleModels: e.target.value })}
+                    value={compatSearch}
+                    onFocus={() => setCompatDropdownOpen(true)}
+                    onBlur={() => setTimeout(() => setCompatDropdownOpen(false), 180)}
+                    onChange={(e) => {
+                      setCompatSearch(e.target.value)
+                      setCompatDropdownOpen(true)
+                    }}
+                    placeholder="Search added phone models..."
                     className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm"
                   />
+                  {compatDropdownOpen && (
+                    <div className="absolute z-20 mt-1 max-h-44 w-full overflow-y-auto rounded-xl border border-zinc-200 bg-white shadow-lg">
+                      {allPhoneModels
+                        .filter((m) => {
+                          const label = `${m.brandId?.name ? m.brandId.name + ' ' : ''}${m.name}`.toLowerCase()
+                          return !compatSearch.trim() || label.includes(compatSearch.trim().toLowerCase())
+                        })
+                        .map((m) => {
+                          const label = `${m.brandId?.name ? m.brandId.name + ' ' : ''}${m.name}`
+                          const currentList = parseListInput(form.compatibleModels)
+                          const isAdded = currentList.includes(label)
+                          return (
+                            <button
+                              key={m._id}
+                              type="button"
+                              onMouseDown={(e) => {
+                                e.preventDefault()
+                                const nextList = isAdded
+                                  ? currentList.filter((item) => item !== label)
+                                  : [...currentList, label]
+                                setForm((prev) => ({
+                                  ...prev,
+                                  compatibleModels: nextList.join(', '),
+                                }))
+                                setCompatSearch('')
+                              }}
+                              className="w-full text-left px-3 py-2 text-xs hover:bg-blue-50 flex items-center justify-between bg-transparent border-none cursor-pointer"
+                            >
+                              <span className="font-medium text-zinc-800">{label}</span>
+                              {isAdded && (
+                                <span className="text-[10px] font-bold text-[#2563EB]">Selected</span>
+                              )}
+                            </button>
+                          )
+                        })}
+                      {allPhoneModels.filter((m) => {
+                        const label = `${m.brandId?.name ? m.brandId.name + ' ' : ''}${m.name}`.toLowerCase()
+                        return !compatSearch.trim() || label.includes(compatSearch.trim().toLowerCase())
+                      }).length === 0 && (
+                        <div className="px-3 py-2.5 text-xs text-zinc-400">
+                          No matching added models found.
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {parseListInput(form.compatibleModels).length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      {parseListInput(form.compatibleModels).map((modelLabel) => (
+                        <span
+                          key={modelLabel}
+                          className="inline-flex items-center gap-1 rounded-full bg-blue-50 border border-blue-200 px-2.5 py-0.5 text-[11px] font-semibold text-[#102A56]"
+                        >
+                          {modelLabel}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextList = parseListInput(form.compatibleModels).filter(
+                                (item) => item !== modelLabel
+                              )
+                              setForm((prev) => ({
+                                ...prev,
+                                compatibleModels: nextList.join(', '),
+                              }))
+                            }}
+                            className="text-zinc-500 hover:text-rose-600 bg-transparent border-none cursor-pointer p-0 leading-none"
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -914,7 +1057,16 @@ function ProductsContent({ entitlements }) {
             </div>
             <form onSubmit={handleCreatePhoneModel} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-zinc-700 mb-1">Phone Brand *</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-zinc-700">Phone Brand *</label>
+                  <button
+                    type="button"
+                    onClick={() => setBrandModalOpen(true)}
+                    className="text-[11px] font-semibold text-[#2563EB] hover:underline bg-transparent border-none cursor-pointer p-0"
+                  >
+                    + Add Brand
+                  </button>
+                </div>
                 <select
                   required
                   value={newModelForm.brandId}
@@ -981,6 +1133,85 @@ function ProductsContent({ entitlements }) {
                   className="rounded-full bg-[#4361EE] px-6 py-2 text-xs font-semibold text-white hover:bg-[#3451de] border-none cursor-pointer disabled:opacity-50"
                 >
                   {savingModel ? 'Adding...' : 'Save Phone Model'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {brandModalOpen && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setBrandModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl bg-white p-6 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
+              <h2 className="text-lg font-bold text-zinc-950 m-0">Add Phone Brand</h2>
+              <button
+                type="button"
+                onClick={() => setBrandModalOpen(false)}
+                className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-100 bg-transparent border-none cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={handleCreatePhoneBrand} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-zinc-700 mb-1">Brand Name *</label>
+                <input
+                  required
+                  type="text"
+                  value={newBrandForm.name}
+                  onChange={(e) => setNewBrandForm({ ...newBrandForm, name: e.target.value })}
+                  placeholder="e.g. Apple, Samsung, Nothing"
+                  className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-semibold text-zinc-700">
+                    Brand Logo (Cloudinary, optional)
+                  </label>
+                  {uploadingBrandLogo && (
+                    <span className="text-[11px] font-semibold text-[#2563EB]">Uploading...</span>
+                  )}
+                </div>
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={uploadingBrandLogo}
+                  onChange={handleBrandLogoUpload}
+                  className="block w-full text-xs text-zinc-600 file:mr-3 file:rounded-lg file:border-0 file:bg-[#2563EB] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
+                />
+                {newBrandForm.logo && (
+                  <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-2 space-y-1">
+                    <img src={newBrandForm.logo} alt="Brand logo" className="w-full h-16 object-contain rounded-lg bg-white" />
+                    {newBrandForm.logoPublicId && (
+                      <div className="text-[10px] font-mono text-zinc-500 truncate">
+                        ID: {newBrandForm.logoPublicId}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setBrandModalOpen(false)}
+                  className="rounded-full border border-zinc-200 bg-white px-5 py-2 text-xs font-semibold text-zinc-700 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingBrand || uploadingBrandLogo}
+                  className="rounded-full bg-[#4361EE] px-6 py-2 text-xs font-semibold text-white hover:bg-[#3451de] border-none cursor-pointer disabled:opacity-50"
+                >
+                  {savingBrand ? 'Adding...' : 'Save Brand'}
                 </button>
               </div>
             </form>
