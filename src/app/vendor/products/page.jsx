@@ -124,8 +124,7 @@ function ProductsContent({ entitlements }) {
 
   // Add Phone Brand Modal state
   const [brandModalOpen, setBrandModalOpen] = useState(false)
-  const [newBrandForm, setNewBrandForm] = useState({ name: '', logo: '', logoPublicId: '' })
-  const [uploadingBrandLogo, setUploadingBrandLogo] = useState(false)
+  const [newBrandForm, setNewBrandForm] = useState({ name: '' })
   const [savingBrand, setSavingBrand] = useState(false)
 
   const showToast = (type, message) => {
@@ -288,48 +287,28 @@ function ProductsContent({ entitlements }) {
     }
   }
 
-  const handleBrandLogoUpload = async (e) => {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-    if (file.size > 5 * 1024 * 1024) {
-      showToast('error', 'Brand logo must be under 5 MB.')
-      return
-    }
-    setUploadingBrandLogo(true)
-    try {
-      const fileData = await readFileAsDataUrl(file)
-      const res = await vendorFetch('/api/vendor/upload-image', {
-        method: 'POST',
-        body: JSON.stringify({ fileData, folder: 'apexguard/phone-models' }),
-      })
-      setNewBrandForm((prev) => ({
-        ...prev,
-        logo: res.url,
-        logoPublicId: res.publicId,
-      }))
-      showToast('success', 'Brand logo uploaded to Cloudinary.')
-    } catch (err) {
-      showToast('error', err.message || 'Cloudinary upload failed')
-    } finally {
-      setUploadingBrandLogo(false)
-    }
-  }
-
   const handleCreatePhoneBrand = async (e) => {
     e.preventDefault()
+    if (!newBrandForm.name?.trim()) {
+      showToast('error', 'Brand name is required.')
+      return
+    }
     setSavingBrand(true)
     try {
       const res = await vendorFetch('/api/vendor/phone-brands', {
         method: 'POST',
-        body: JSON.stringify(newBrandForm),
+        body: JSON.stringify({ name: newBrandForm.name.trim() }),
       })
-      const created = res.brand
+      const created = res?.brand
+      if (!created?._id) {
+        throw new Error(res?.error || 'Could not create brand')
+      }
       setAllBrands((prev) => (prev.some((b) => b._id === created._id) ? prev : [...prev, created]))
+      setCatalogBrands((prev) => (prev.some((b) => b._id === created._id) ? prev : [...prev, created]))
       setNewModelForm((prev) => ({ ...prev, brandId: created._id }))
       setBrandModalOpen(false)
-      setNewBrandForm({ name: '', logo: '', logoPublicId: '' })
-      showToast('success', `Brand "${created.name}" ready.`)
+      setNewBrandForm({ name: '' })
+      showToast('success', res.existing ? `Brand "${created.name}" selected.` : `Brand "${created.name}" added.`)
     } catch (err) {
       showToast('error', err.message || 'Failed to add brand')
     } finally {
@@ -1166,37 +1145,10 @@ function ProductsContent({ entitlements }) {
                   required
                   type="text"
                   value={newBrandForm.name}
-                  onChange={(e) => setNewBrandForm({ ...newBrandForm, name: e.target.value })}
+                  onChange={(e) => setNewBrandForm({ name: e.target.value })}
                   placeholder="e.g. Apple, Samsung, Nothing"
                   className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm"
                 />
-              </div>
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="block text-xs font-semibold text-zinc-700">
-                    Brand Logo (Cloudinary, optional)
-                  </label>
-                  {uploadingBrandLogo && (
-                    <span className="text-[11px] font-semibold text-[#2563EB]">Uploading...</span>
-                  )}
-                </div>
-                <input
-                  type="file"
-                  accept="image/*"
-                  disabled={uploadingBrandLogo}
-                  onChange={handleBrandLogoUpload}
-                  className="block w-full text-xs text-zinc-600 file:mr-3 file:rounded-lg file:border-0 file:bg-[#2563EB] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
-                />
-                {newBrandForm.logo && (
-                  <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-2 space-y-1">
-                    <img src={newBrandForm.logo} alt="Brand logo" className="w-full h-16 object-contain rounded-lg bg-white" />
-                    {newBrandForm.logoPublicId && (
-                      <div className="text-[10px] font-mono text-zinc-500 truncate">
-                        ID: {newBrandForm.logoPublicId}
-                      </div>
-                    )}
-                  </div>
-                )}
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
@@ -1208,7 +1160,7 @@ function ProductsContent({ entitlements }) {
                 </button>
                 <button
                   type="submit"
-                  disabled={savingBrand || uploadingBrandLogo}
+                  disabled={savingBrand}
                   className="rounded-full bg-[#4361EE] px-6 py-2 text-xs font-semibold text-white hover:bg-[#3451de] border-none cursor-pointer disabled:opacity-50"
                 >
                   {savingBrand ? 'Adding...' : 'Save Brand'}
