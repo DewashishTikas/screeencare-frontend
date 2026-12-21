@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -147,6 +147,25 @@ export default function Step2Protector({
   const [productSearch, setProductSearch] = useState('')
   const [productSort, setProductSort] = useState('featured')
   const [inStockOnly, setInStockOnly] = useState(false)
+
+  const filteredProducts = useMemo(() => {
+    const q = productSearch.trim().toLowerCase()
+    const list = products.filter((item) => {
+      if (inStockOnly && !item.inStock) return false
+      if (!q) return true
+      return (
+        String(item.name || '').toLowerCase().includes(q) ||
+        String(item.sku || '').toLowerCase().includes(q)
+      )
+    })
+    if (productSort === 'price_asc') {
+      return [...list].sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0))
+    }
+    if (productSort === 'price_desc') {
+      return [...list].sort((a, b) => (Number(b.price) || 0) - (Number(a.price) || 0))
+    }
+    return list
+  }, [products, productSearch, productSort, inStockOnly])
 
   const showToast = useCallback((message, type = 'error') => {
     setToast({ message, type })
@@ -655,22 +674,7 @@ export default function Step2Protector({
           )}
 
           {!loading &&
-            products
-              .filter((item) => {
-                if (inStockOnly && !item.inStock) return false
-                const q = productSearch.trim().toLowerCase()
-                if (!q) return true
-                return (
-                  String(item.name || '').toLowerCase().includes(q) ||
-                  String(item.sku || '').toLowerCase().includes(q)
-                )
-              })
-              .sort((a, b) => {
-                if (productSort === 'price_asc') return (Number(a.price) || 0) - (Number(b.price) || 0)
-                if (productSort === 'price_desc') return (Number(b.price) || 0) - (Number(a.price) || 0)
-                return 0
-              })
-              .map((item) => {
+            filteredProducts.map((item) => {
               const isBusinessOrder = checkoutHref.includes('type=business')
               const stockQty = item.stock?.quantity ?? item.stock?.availableQuantity ?? 50
               const isLowStock = isBusinessOrder

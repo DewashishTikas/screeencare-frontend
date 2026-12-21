@@ -19,6 +19,9 @@ const nextConfig = {
   },
   cacheComponents: true,
   partialPrefetching: true,
+  experimental: {
+    optimizePackageImports: ["lucide-react", "motion", "@base-ui/react"],
+  },
   turbopack: {
     rules: {
       "*.css": {

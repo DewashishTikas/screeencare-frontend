@@ -1,7 +1,6 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import * as XLSX from 'xlsx'
 import {
   FileSpreadsheet,
   FolderOpen,
@@ -228,7 +227,7 @@ function BulkImportContent({ entitlements }) {
     }
 
     try {
-      const buffer = await file.arrayBuffer()
+      const [buffer, XLSX] = await Promise.all([file.arrayBuffer(), import('xlsx')])
       const wb = XLSX.read(buffer, { type: 'array' })
       const preferred =
         importType === 'brands' ? 'brands' : importType === 'models' ? 'phonemodels' : 'products'

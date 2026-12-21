@@ -44,10 +44,7 @@ export default function RootLayout({ children }) {
       lang="en"
       className={`h-full antialiased ${poppins.variable} ${openSans.variable}`}
     >
-      <head>
-        <link rel="icon" href="logo.ico" />
-        
-      </head>
+      <head />
       <body className="min-h-full flex flex-col font-sans">
         <AuthProvider>
           <CartProvider>
