@@ -330,10 +330,10 @@ export default function CatalogPage() {
       className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-white border border-gray-200 hover:border-blue-200 transition-colors"
     >
       <div className="flex items-center gap-3 min-w-0">
-        <div className="w-12 h-12 rounded-lg bg-gray-50 border border-gray-200 flex items-center justify-center shrink-0 overflow-hidden">
-          {prod.image ? (
+        <div className="relative w-12 h-12 rounded-lg bg-gray-50 border border-gray-200 flex items-center justify-center shrink-0 overflow-hidden">
+          {((Array.isArray(prod.images) && prod.images[0]) || prod.image) ? (
             <Image
-              src={prod.image}
+              src={(Array.isArray(prod.images) && prod.images[0]) || prod.image}
               alt={prod.name}
               width={48}
               height={48}
@@ -351,6 +351,11 @@ export default function CatalogPage() {
               {prod.sku}
             </span>
             <span className="text-xs font-bold text-[#4361EE]">₹{prod.price}</span>
+            {Array.isArray(prod.images) && prod.images.length > 1 && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
+                {prod.images.length} photos
+              </span>
+            )}
             {prod.vendorId?.businessName && (
               <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-blue-50 text-blue-700 border border-blue-200">
                 Vendor: {prod.vendorId.businessName}
@@ -709,13 +714,30 @@ export default function CatalogPage() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Image URL</label>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">Primary Image URL</label>
                 <input
                   type="text"
                   value={editingProduct.image || ''}
                   onChange={(e) => setEditingProduct({ ...editingProduct, image: e.target.value })}
                   className="w-full rounded-lg border border-gray-300 p-2.5 text-sm"
                 />
+                {Array.isArray(editingProduct.images) && editingProduct.images.length > 0 && (
+                  <div className="mt-2">
+                    <div className="text-[11px] font-semibold text-gray-500 mb-1">
+                      Vendor Image Order ({editingProduct.images.length} image{editingProduct.images.length > 1 ? 's' : ''})
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {editingProduct.images.map((imgUrl, idx) => (
+                        <div key={idx} className="relative w-14 h-14 rounded-lg border border-gray-200 bg-gray-50 p-1">
+                          <img src={imgUrl} alt={`Order ${idx + 1}`} className="w-full h-full object-contain" />
+                          <span className="absolute top-0.5 left-0.5 rounded bg-[#2563EB] px-1 text-[8px] font-bold text-white">
+                            {idx === 0 ? 'Primary' : `#${idx + 1}`}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1">Description</label>

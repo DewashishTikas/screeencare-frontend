@@ -5,6 +5,7 @@ import { motion } from 'motion/react'
 import Image from 'next/image'
 import { useCart } from '../_context/CartContext'
 import { openRazorpayCheckout } from '../_lib/razorpay'
+import PaymentOtpModal from './PaymentOtpModal'
 
 export default function Step4ReviewTime({
   user,
@@ -130,6 +131,7 @@ export default function Step4ReviewTime({
   const [paymentMode, setPaymentMode] = useState('razorpay') // 'razorpay' | 'cod'
   const [paymentError, setPaymentError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [showPaymentOtpModal, setShowPaymentOtpModal] = useState(false)
 
   // Resolve active phone and protector from props or fallback to localStorage
   const activePhone = selectedPhone || (() => {
@@ -179,7 +181,14 @@ export default function Step4ReviewTime({
     .filter(Boolean)
     .join(', ')
 
-  const handleConfirm = async () => {
+  const handleConfirm = () => {
+    if (!selectedDate?.available || !selectedSlot?.available) return
+    setPaymentError('')
+    setShowPaymentOtpModal(true)
+  }
+
+  const executeConfirmAfterOtp = async () => {
+    setShowPaymentOtpModal(false)
     if (!selectedDate?.available || !selectedSlot?.available) return
     setPaymentError('')
 
@@ -733,6 +742,12 @@ export default function Step4ReviewTime({
           </div>
         </div>
       </div>
+      <PaymentOtpModal
+        open={showPaymentOtpModal}
+        email={user?.email}
+        onClose={() => setShowPaymentOtpModal(false)}
+        onVerified={executeConfirmAfterOtp}
+      />
     </motion.div>
   )
 }

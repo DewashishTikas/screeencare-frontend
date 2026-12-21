@@ -4,7 +4,7 @@ import { useState, useEffect, Suspense } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useAuth } from '../../_context/AuthContext'
-import Step2Protector, { PROTECTORS } from '../../_components/Step2Protector'
+import Step2Protector from '../../_components/Step2Protector'
 
 function AccessoriesPageContent() {
   const router = useRouter()
@@ -54,7 +54,7 @@ function AccessoriesPageContent() {
     return 'tempered-glass'
   })
 
-  const [selectedProtector, setSelectedProtector] = useState(PROTECTORS[0])
+  const [selectedProtector, setSelectedProtector] = useState(null)
 
   useEffect(() => {
     if (categoryParam) {

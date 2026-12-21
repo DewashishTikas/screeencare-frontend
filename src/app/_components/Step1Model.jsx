@@ -32,7 +32,7 @@ export default function Step1Model({
       try {
         const backendUrl = process.env.NEXT_PUBLIC_BACKENDURL || 'http://localhost:4000'
         const [brandRes, catRes] = await Promise.all([
-          fetch(`${backendUrl}/phone/brands`, {
+          fetch(`${backendUrl}/phone/brands?includeAll=true`, {
             method: 'GET',
             headers: { 'Content-Type': 'application/json' },
           }),
@@ -52,7 +52,9 @@ export default function Step1Model({
         if (catRes.ok) {
           const catJson = await catRes.json()
           const catData = Array.isArray(catJson) ? catJson : catJson.data || []
-          const mapped = catData.map((c) => {
+          const mapped = catData
+            .filter((c) => !/\bsticker\b/i.test(c.name || ''))
+            .map((c) => {
             const lower = (c.name || '').toLowerCase()
             const id = lower.includes('decorate') || lower.includes('kit')
               ? c._id
@@ -82,6 +84,14 @@ export default function Step1Model({
               ),
             }
           })
+          const getCatOrder = (name = '') => {
+            const l = name.toLowerCase()
+            if (l.includes('tempered') || l.includes('glass')) return 1
+            if (l.includes('flip')) return 2
+            if (l.includes('decorate') || l.includes('kit')) return 3
+            return 4
+          }
+          mapped.sort((a, b) => getCatOrder(a.name) - getCatOrder(b.name))
           setCategories(mapped)
         }
       } catch (err) {
@@ -180,7 +190,7 @@ export default function Step1Model({
         setIsSearching(false)
       }
     },
-    [searchParams, selectedPhone, onSelectPhone]
+    [searchParams, onSelectPhone]
   )
 
   // Trigger backend request whenever debouncedSearch or activeBrand changes
@@ -212,10 +222,16 @@ export default function Step1Model({
       const rawList = Array.isArray(json) ? json : json.data || []
 
       const normalized = rawList.map((item) => {
-        const isFlip = /flip/i.test(item.name || item.categoryId?.name)
-        const defaultImg = isFlip
-          ? 'https://res.cloudinary.com/cehmvz0u/image/upload/f_auto,q_auto/apexguard/product/flip_cover_default'
-          : 'https://res.cloudinary.com/cehmvz0u/image/upload/f_auto,q_auto/apexguard/product/6af9e6d09e7685f5efad4a40'
+        const isDecorate =
+          String(item.categoryId?._id || item.categoryId || '') === '6b10f01d44e87755d2245207' ||
+          targetCat === '6b10f01d44e87755d2245207' ||
+          /decorate|kit/i.test(item.categoryId?.name || '')
+        const isFlip = !isDecorate && /flip/i.test(item.name || item.categoryId?.name)
+        const defaultImg = isDecorate
+          ? '/carousal3.webp'
+          : isFlip
+            ? 'https://res.cloudinary.com/cehmvz0u/image/upload/f_auto,q_auto/apexguard/product/flip_cover_default'
+            : 'https://res.cloudinary.com/cehmvz0u/image/upload/f_auto,q_auto/apexguard/product/6af9e6d09e7685f5efad4a40'
 
         const primaryImage =
           (item.image && typeof item.image === 'string' && !item.image.includes('unsplash.com') ? item.image.trim() : null) ||
@@ -241,7 +257,10 @@ export default function Step1Model({
           if (specs.installation) itemFeatures.push(`${specs.installation} Certified Doorstep Fitting`)
           if (specs.thickness) itemFeatures.push(`${specs.thickness} Ultra-Thin Touch Sensitivity`)
           if (itemFeatures.length < 4) {
-            if (isFlip) {
+            if (isDecorate) {
+              itemFeatures.push('Precision Back Skin & Camera Lens Ring')
+              itemFeatures.push('Residue-Free 3M Adhesive Protection')
+            } else if (isFlip) {
               itemFeatures.push('360° Shockproof Impact & Edge Shield')
               itemFeatures.push('Built-in Storage Slot for Cards & Cash')
             } else {
@@ -256,13 +275,23 @@ export default function Step1Model({
           _id: item._id || item.id,
           name: item.name || 'Screen Protector',
           category: targetCat,
-          categoryName: targetCat === 'flip-cover' ? 'Flip Cover' : 'Tempered Glass',
-          features: itemFeatures.slice(0, 4),
+          categoryName:
+            item.categoryId?.name ||
+            (isDecorate
+              ? 'Decorate Me Kit'
+              : isFlip
+                ? 'Flip Cover'
+                : 'Tempered Glass'),
+          vendorName: item.vendorId?.businessName || item.vendorName || null,
+          vendorLocation:
+            [item.vendorId?.city, item.vendorId?.state].filter(Boolean).join(', ') || null,
+          features: itemFeatures,
           specifications: specs,
           productPrice: price,
           installPrice: 0,
           totalPrice: price,
           icon: isFlip ? 'cover' : 'shield',
+          images: Array.isArray(item.images) && item.images.length > 0 ? item.images : [primaryImage],
           image: primaryImage,
           stock: {
             quantity,
@@ -273,14 +302,21 @@ export default function Step1Model({
           },
           inStock: quantity > 0,
           sku: item.sku || '',
+          rating: item.rating || { average: 4.8, count: 0 },
+          description: item.description || '',
         }
       })
 
-      if (typeof window !== 'undefined' && normalized.length > 0) {
-        localStorage.setItem('screencare_protector_products', JSON.stringify(normalized))
-        localStorage.setItem('screencare_protector_category', targetCat)
-        localStorage.setItem('screencare_protector_phone_id', phoneId)
-        localStorage.setItem('screencare_selected_protector', JSON.stringify(normalized[0]))
+      if (typeof window !== 'undefined') {
+        if (normalized.length > 0) {
+          localStorage.setItem('screencare_protector_products', JSON.stringify(normalized))
+          localStorage.setItem('screencare_protector_category', targetCat)
+          localStorage.setItem('screencare_protector_phone_id', phoneId)
+          localStorage.setItem('screencare_selected_protector', JSON.stringify(normalized[0]))
+        } else {
+          localStorage.removeItem('screencare_protector_products')
+          localStorage.removeItem('screencare_selected_protector')
+        }
       }
 
       return normalized
@@ -427,7 +463,12 @@ export default function Step1Model({
       {/* ── Search & Filter Box ── */}
       <div className="bg-white border border-gray-200 rounded-2xl p-6 shadow-[0_2px_8px_rgba(0,0,0,0.03)] mb-6">
         <label className="block text-sm font-semibold text-gray-800 mb-2.5">
-          2. Search supported models for {selectedCategory === 'flip-cover' ? 'Flip Cover' : 'Tempered Glass'}
+          2. Search supported models for{' '}
+          {selectedCategory === 'flip-cover'
+            ? 'Flip Cover'
+            : selectedCategory === '6b10f01d44e87755d2245207'
+              ? 'Decorate Me Kit'
+              : 'Tempered Glass'}
         </label>
 
         {/* Search Input with Debounced Backend Request */}

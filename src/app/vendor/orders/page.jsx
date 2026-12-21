@@ -45,6 +45,7 @@ function OrdersContent() {
   const [pkgInputs, setPkgInputs] = useState({})
 
   const markReadyForFulfilment = async (order) => {
+    const prevOrders = orders
     const dims = pkgInputs[order._id] || {}
     const payload = {
       readyForFulfilment: true,
@@ -53,13 +54,27 @@ function OrdersContent() {
       packageBreadth: Number(dims.breadth ?? order.packageBreadth ?? 12),
       packageHeight: Number(dims.height ?? order.packageHeight ?? 5),
     }
+    setOrders((curr) =>
+      curr.map((o) =>
+        o._id === order._id
+          ? {
+              ...o,
+              ...payload,
+              apexguardFulfilmentStatus: 'READY_FOR_APEXGUARD',
+              status: 'packed',
+            }
+          : o
+      )
+    )
     try {
       const res = await vendorFetch(`/api/vendor/orders/${order._id}/status`, {
         method: 'PATCH',
         body: JSON.stringify(payload),
       })
       setOrders((curr) => curr.map((o) => (o._id === order._id ? res.order : o)))
-    } catch {}
+    } catch {
+      setOrders(prevOrders)
+    }
   }
 
   useEffect(() => {
@@ -80,6 +95,7 @@ function OrdersContent() {
   }, [])
 
   const updateStatus = async (orderId, status) => {
+    const prevOrders = orders
     setOrders((curr) => curr.map((o) => (o._id === orderId ? { ...o, status } : o)))
     try {
       const res = await vendorFetch(`/api/vendor/orders/${orderId}/status`, {
@@ -87,10 +103,13 @@ function OrdersContent() {
         body: JSON.stringify({ status }),
       })
       setOrders((curr) => curr.map((o) => (o._id === orderId ? res.order : o)))
-    } catch {}
+    } catch {
+      setOrders(prevOrders)
+    }
   }
 
   const updateStickerStatus = async (orderId, fulfilmentStatus) => {
+    const prevOrders = orders
     setOrders((curr) =>
       curr.map((o) =>
         o._id === orderId
@@ -110,7 +129,9 @@ function OrdersContent() {
         body: JSON.stringify({ fulfilmentStatus }),
       })
       setOrders((curr) => curr.map((o) => (o._id === orderId ? res.order : o)))
-    } catch {}
+    } catch {
+      setOrders(prevOrders)
+    }
   }
 
   const visible = useMemo(() => {

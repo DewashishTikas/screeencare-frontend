@@ -42,6 +42,14 @@ export default function AuthForm({ mode = 'signup' }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
+  const [otpStep, setOtpStep] = useState(false)
+  const [otp, setOtp] = useState('')
+  const [resendCooldown, setResendCooldown] = useState(0)
+  const [sendingOtp, setSendingOtp] = useState(false)
+  const [forgotMode, setForgotMode] = useState(mode === 'forgot')
+  const [forgotStage, setForgotStage] = useState('email') // 'email' | 'otp' | 'reset'
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmNewPassword, setConfirmNewPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [googleLoading, setGoogleLoading] = useState(false)
   const [errorMessage, setErrorMessage] = useState(() => {
@@ -129,6 +137,165 @@ export default function AuthForm({ mode = 'signup' }) {
     }
   }, [router])
 
+  useEffect(() => {
+    if (resendCooldown <= 0) return
+    const timer = setTimeout(() => setResendCooldown((prev) => prev - 1), 1000)
+    return () => clearTimeout(timer)
+  }, [resendCooldown])
+
+  const sendSignupOtp = async (targetEmail) => {
+    const backendUrl = process.env.NEXT_PUBLIC_BACKENDURL || 'http://localhost:4000'
+    setSendingOtp(true)
+    setErrorMessage('')
+    setSuccessMessage('')
+    try {
+      const res = await fetch(`${backendUrl}/auth/send-otp`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ email: targetEmail }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (res.ok) {
+        setOtpStep(true)
+        setResendCooldown(120)
+        setSuccessMessage(`6-digit OTP sent to ${targetEmail}. Please check your inbox.`)
+        return true
+      }
+      setErrorMessage(
+        formatAuthError(
+          data?.error || data?.err || data?.message,
+          res.status === 409 ? 'User with this email already exists.' : 'Failed to send OTP.'
+        )
+      )
+      return false
+    } catch {
+      setErrorMessage('Unable to connect to authentication server.')
+      return false
+    } finally {
+      setSendingOtp(false)
+    }
+  }
+
+  const sendForgotOtp = async (targetEmail) => {
+    const backendUrl = process.env.NEXT_PUBLIC_BACKENDURL || 'http://localhost:4000'
+    setSendingOtp(true)
+    setErrorMessage('')
+    setSuccessMessage('')
+    try {
+      const res = await fetch(`${backendUrl}/auth/forgot-password/send-otp`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ email: targetEmail }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (res.ok) {
+        setForgotStage('otp')
+        setResendCooldown(120)
+        setSuccessMessage(`6-digit password reset OTP sent to ${targetEmail}.`)
+        return true
+      }
+      setErrorMessage(
+        formatAuthError(
+          data?.error || data?.err || data?.message,
+          'Could not send password reset OTP.'
+        )
+      )
+      return false
+    } catch {
+      setErrorMessage('Unable to connect to authentication server.')
+      return false
+    } finally {
+      setSendingOtp(false)
+    }
+  }
+
+  const handleForgotSubmit = async (e) => {
+    e.preventDefault()
+    setErrorMessage('')
+    setSuccessMessage('')
+    const trimmedEmail = email.trim()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setErrorMessage('Please enter a valid email address.')
+      return
+    }
+
+    const backendUrl = process.env.NEXT_PUBLIC_BACKENDURL || 'http://localhost:4000'
+
+    if (forgotStage === 'email') {
+      await sendForgotOtp(trimmedEmail)
+      return
+    }
+
+    if (forgotStage === 'otp') {
+      if (!/^\d{6}$/.test(otp.trim())) {
+        setErrorMessage('Please enter the 6-digit OTP sent to your email.')
+        return
+      }
+      setLoading(true)
+      try {
+        const res = await fetch(`${backendUrl}/auth/verify-otp`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ email: trimmedEmail, otp: otp.trim() }),
+        })
+        const data = await res.json().catch(() => ({}))
+        if (res.ok) {
+          setForgotStage('reset')
+          setSuccessMessage('OTP verified! Please create your new password.')
+        } else {
+          setErrorMessage(formatAuthError(data?.error || data?.message, 'Invalid OTP.'))
+        }
+      } catch {
+        setErrorMessage('Unable to connect to authentication server.')
+      } finally {
+        setLoading(false)
+      }
+      return
+    }
+
+    if (!newPassword || newPassword.length < 5) {
+      setErrorMessage('New password must be at least 5 characters.')
+      return
+    }
+    if (newPassword !== confirmNewPassword) {
+      setErrorMessage('Passwords do not match.')
+      return
+    }
+
+    setLoading(true)
+    try {
+      const res = await fetch(`${backendUrl}/auth/forgot-password/reset`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          email: trimmedEmail,
+          otp: otp.trim(),
+          newPassword,
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (res.ok) {
+        setSuccessMessage('Password updated successfully! You can now sign in.')
+        setForgotMode(false)
+        setForgotStage('email')
+        setOtp('')
+        setNewPassword('')
+        setConfirmNewPassword('')
+        setPassword('')
+      } else {
+        setErrorMessage(formatAuthError(data?.error || data?.message, 'Failed to reset password.'))
+      }
+    } catch {
+      setErrorMessage('Unable to connect to authentication server.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
   // Email/Password Form Submit Handler
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -151,6 +318,16 @@ export default function AuthForm({ mode = 'signup' }) {
       return
     }
 
+    if (isSignup && !otpStep) {
+      await sendSignupOtp(trimmedEmail)
+      return
+    }
+
+    if (isSignup && !/^\d{6}$/.test(otp.trim())) {
+      setErrorMessage('Please enter the 6-digit OTP sent to your email.')
+      return
+    }
+
     setLoading(true)
 
     const backendUrl = process.env.NEXT_PUBLIC_BACKENDURL || 'http://localhost:4000'
@@ -167,6 +344,7 @@ export default function AuthForm({ mode = 'signup' }) {
             name: trimmedName,
             email: trimmedEmail,
             password,
+            otp: otp.trim(),
           }),
         })
         const data = await res.json().catch(() => ({}))
@@ -176,14 +354,15 @@ export default function AuthForm({ mode = 'signup' }) {
           setTimeout(() => {
             router.push('/login')
             setLoading(false)
-
           }, 1000)
-          setPassword("")
-          setEmail("")
-          setFullName("")
+          setPassword('')
+          setEmail('')
+          setFullName('')
+          setOtp('')
+          setOtpStep(false)
           setTimeout(() => {
-            setSuccessMessage("")
-          }, 5000);
+            setSuccessMessage('')
+          }, 5000)
         } else if (res.status === 409) {
           setErrorMessage(
             formatAuthError(
@@ -191,6 +370,7 @@ export default function AuthForm({ mode = 'signup' }) {
               'User with this email already exists.'
             )
           )
+          setLoading(false)
         } else {
           setErrorMessage(
             formatAuthError(
@@ -198,6 +378,7 @@ export default function AuthForm({ mode = 'signup' }) {
               'Registration failed. Please check your details.'
             )
           )
+          setLoading(false)
         }
       } else {
         const res = await fetch(`${backendUrl}/auth/login`, {
@@ -421,7 +602,158 @@ export default function AuthForm({ mode = 'signup' }) {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4" suppressHydrationWarning>
+        <form onSubmit={forgotMode ? handleForgotSubmit : handleSubmit} className="space-y-4" suppressHydrationWarning>
+          {forgotMode ? (
+            <>
+              <div className="flex items-center justify-between border-b border-gray-100 pb-2">
+                <span className="text-sm font-bold text-[#102A56]">
+                  {forgotStage === 'email'
+                    ? 'Reset your password'
+                    : forgotStage === 'otp'
+                      ? 'Verify your OTP'
+                      : 'Create new password'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForgotMode(false)
+                    setForgotStage('email')
+                    setOtp('')
+                    setNewPassword('')
+                    setConfirmNewPassword('')
+                    setErrorMessage('')
+                    setSuccessMessage('')
+                  }}
+                  className="text-xs font-semibold text-[#2563EB] hover:underline bg-transparent border-none cursor-pointer p-0"
+                >
+                  Back to Sign in
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-800 uppercase tracking-wide mb-1.5">
+                  Email address
+                </label>
+                <div className="flex items-center gap-2.5 px-3.5 py-2.5 border border-gray-200 rounded-xl bg-gray-50/40 focus-within:bg-white focus-within:border-[#2563EB]">
+                  <input
+                    type="email"
+                    required
+                    disabled={forgotStage !== 'email'}
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    className="w-full border-none outline-none text-sm text-gray-800 bg-transparent font-sans disabled:opacity-60"
+                  />
+                </div>
+              </div>
+
+              {forgotStage === 'otp' && (
+                <div className="rounded-2xl border border-blue-200 bg-blue-50/60 p-4 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <label className="block text-xs font-bold text-[#102A56] uppercase tracking-wide">
+                      Enter 6-digit OTP
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForgotStage('email')
+                        setOtp('')
+                        setErrorMessage('')
+                        setSuccessMessage('')
+                      }}
+                      className="text-[11px] font-semibold text-[#2563EB] hover:underline bg-transparent border-none cursor-pointer p-0"
+                    >
+                      Change email
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    required
+                    value={otp}
+                    onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="Enter 6-digit OTP"
+                    className="w-full rounded-xl border border-blue-200 bg-white px-3.5 py-2.5 text-center text-base font-bold tracking-[0.35em] text-[#102A56] outline-none focus:border-[#2563EB]"
+                  />
+                  <div className="flex items-center justify-between text-[11px] text-slate-600">
+                    <span>Valid for 5 minutes</span>
+                    <button
+                      type="button"
+                      disabled={resendCooldown > 0 || sendingOtp}
+                      onClick={() => sendForgotOtp(email.trim())}
+                      className="font-bold text-[#2563EB] hover:underline bg-transparent border-none cursor-pointer disabled:text-slate-400 p-0"
+                    >
+                      {sendingOtp
+                        ? 'Sending...'
+                        : resendCooldown > 0
+                          ? `Resend OTP in ${resendCooldown}s`
+                          : 'Resend OTP'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {forgotStage === 'reset' && (
+                <>
+                  <div>
+                    <label className="block text-xs font-bold text-gray-800 uppercase tracking-wide mb-1.5">
+                      New Password
+                    </label>
+                    <div className="flex items-center gap-2.5 px-3.5 py-2.5 border border-gray-200 rounded-xl bg-gray-50/40 focus-within:bg-white focus-within:border-[#2563EB]">
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder="Create new password"
+                        className="w-full border-none outline-none text-sm text-gray-800 bg-transparent font-sans"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="text-xs font-semibold text-gray-500 bg-transparent border-none cursor-pointer p-0"
+                      >
+                        {showPassword ? 'Hide' : 'Show'}
+                      </button>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-gray-800 uppercase tracking-wide mb-1.5">
+                      Confirm New Password
+                    </label>
+                    <div className="flex items-center gap-2.5 px-3.5 py-2.5 border border-gray-200 rounded-xl bg-gray-50/40 focus-within:bg-white focus-within:border-[#2563EB]">
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        value={confirmNewPassword}
+                        onChange={(e) => setConfirmNewPassword(e.target.value)}
+                        placeholder="Confirm new password"
+                        className="w-full border-none outline-none text-sm text-gray-800 bg-transparent font-sans"
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+
+              <button
+                type="submit"
+                disabled={loading || sendingOtp}
+                className="w-full py-3 bg-[#2563EB] hover:bg-[#1d4ed8] disabled:opacity-70 text-white font-bold rounded-xl text-sm transition-all border-none cursor-pointer mt-2"
+              >
+                {sendingOtp
+                  ? 'Sending OTP...'
+                  : loading
+                    ? 'Please wait...'
+                    : forgotStage === 'email'
+                      ? 'Send Reset OTP'
+                      : forgotStage === 'otp'
+                        ? 'Verify OTP'
+                        : 'Save New Password'}
+              </button>
+            </>
+          ) : (
+            <>
           {/* ── Full Name Field (Sign Up Only) ── */}
           {isSignup && (
             <div>
@@ -446,10 +778,11 @@ export default function AuthForm({ mode = 'signup' }) {
                 <input
                   type="text"
                   required={isSignup}
+                  disabled={otpStep}
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="Enter your full name"
-                  className="w-full border-none outline-none text-sm text-gray-800 placeholder:text-gray-400 bg-transparent font-sans"
+                  className="w-full border-none outline-none text-sm text-gray-800 placeholder:text-gray-400 bg-transparent font-sans disabled:opacity-60"
                 />
               </div>
             </div>
@@ -478,10 +811,11 @@ export default function AuthForm({ mode = 'signup' }) {
               <input
                 type="email"
                 required
+                disabled={isSignup && otpStep}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="w-full border-none outline-none text-sm text-gray-800 placeholder:text-gray-400 bg-transparent font-sans"
+                className="w-full border-none outline-none text-sm text-gray-800 placeholder:text-gray-400 bg-transparent font-sans disabled:opacity-60"
               />
             </div>
           </div>
@@ -493,16 +827,19 @@ export default function AuthForm({ mode = 'signup' }) {
                 {isSignup ? 'Create password' : 'Password'}
               </label>
               {!isSignup && (
-                <Link
-                  href="/forgot-password"
-                  onClick={(e) => {
-                    e.preventDefault()
-                    alert('Password reset link sent to your email.')
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForgotMode(true)
+                    setForgotStage('email')
+                    setOtp('')
+                    setErrorMessage('')
+                    setSuccessMessage('')
                   }}
-                  className="text-xs text-[#2563EB] hover:underline font-semibold no-underline"
+                  className="text-xs text-[#2563EB] hover:underline font-semibold bg-transparent border-none cursor-pointer p-0"
                 >
                   Forgot password?
-                </Link>
+                </button>
               )}
             </div>
             <div className="flex items-center gap-2.5 px-3.5 py-2.5 border border-gray-200 rounded-xl bg-gray-50/40 focus-within:bg-white focus-within:border-[#2563EB] focus-within:ring-2 focus-within:ring-[#2563EB]/10 transition-all">
@@ -554,25 +891,87 @@ export default function AuthForm({ mode = 'signup' }) {
             )}
           </div>
 
+          {/* ── OTP Verification Step (Sign Up Only) ── */}
+          {isSignup && otpStep && (
+            <div className="rounded-2xl border border-blue-200 bg-blue-50/60 p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-xs font-bold text-[#102A56] uppercase tracking-wide">
+                  Email Verification OTP
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOtpStep(false)
+                    setOtp('')
+                    setErrorMessage('')
+                    setSuccessMessage('')
+                  }}
+                  className="text-[11px] font-semibold text-[#2563EB] hover:underline bg-transparent border-none cursor-pointer p-0"
+                >
+                  Change email
+                </button>
+              </div>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                required
+                value={otp}
+                onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="Enter 6-digit OTP"
+                className="w-full rounded-xl border border-blue-200 bg-white px-3.5 py-2.5 text-center text-base font-bold tracking-[0.35em] text-[#102A56] outline-none focus:border-[#2563EB]"
+              />
+              <div className="flex items-center justify-between text-[11px] text-slate-600">
+                <span>Valid for 5 minutes</span>
+                <button
+                  type="button"
+                  disabled={resendCooldown > 0 || sendingOtp}
+                  onClick={() => sendSignupOtp(email.trim())}
+                  className="font-bold text-[#2563EB] hover:underline bg-transparent border-none cursor-pointer disabled:text-slate-400 disabled:no-underline p-0"
+                >
+                  {sendingOtp
+                    ? 'Sending...'
+                    : resendCooldown > 0
+                      ? `Resend OTP in ${resendCooldown}s`
+                      : 'Resend OTP'}
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* ── Submit Button ── */}
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || sendingOtp}
             suppressHydrationWarning
             className="w-full py-3 bg-[#2563EB] hover:bg-[#1d4ed8] active:bg-[#1e40af] disabled:opacity-70 text-white font-bold rounded-xl text-sm transition-all shadow-[0_2px_8px_rgba(37,99,235,0.25)] hover:shadow-[0_4px_14px_rgba(37,99,235,0.35)] hover:-translate-y-0.5 border-none cursor-pointer mt-2 flex items-center justify-center gap-2"
           >
-            {loading ? (
+            {loading || sendingOtp ? (
               <>
                 <svg className="animate-spin h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
                   <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                   <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                 </svg>
-                <span>{isSignup ? 'Creating account...' : 'Signing in...'}</span>
+                <span>
+                  {sendingOtp
+                    ? 'Sending OTP...'
+                    : isSignup
+                      ? 'Verifying & Creating account...'
+                      : 'Signing in...'}
+                </span>
               </>
             ) : (
-              <span>{isSignup ? 'Create account' : 'Sign in'}</span>
+              <span>
+                {isSignup
+                  ? otpStep
+                    ? 'Verify OTP & Create Account'
+                    : 'Send OTP & Continue'
+                  : 'Sign in'}
+              </span>
             )}
           </button>
+            </>
+          )}
         </form>
 
         {/* ── Divider ── */}

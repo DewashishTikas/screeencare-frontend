@@ -104,6 +104,27 @@ function ProductsContent({ entitlements }) {
   const [newBrandForm, setNewBrandForm] = useState({ name: '' })
   const [savingBrand, setSavingBrand] = useState(false)
 
+  // Product Details Modal state
+  const [detailProduct, setDetailProduct] = useState(null)
+  const [detailImageIdx, setDetailImageIdx] = useState(0)
+  const [detailExpanded, setDetailExpanded] = useState(false)
+
+  // Active Offer & Add Sticker Modal state
+  const [hasActiveOffer, setHasActiveOffer] = useState(false)
+  const [activeOffer, setActiveOffer] = useState(null)
+  const [stickerModalOpen, setStickerModalOpen] = useState(false)
+  const [newStickerForm, setNewStickerForm] = useState({
+    name: '',
+    sku: '',
+    colour: '',
+    theme: '',
+    pattern: '',
+    no_of_sticker: 1,
+    image: '',
+  })
+  const [uploadingStickerImg, setUploadingStickerImg] = useState(false)
+  const [savingSticker, setSavingSticker] = useState(false)
+
   const showToast = (type, message) => {
     setToast({ type, message })
     setTimeout(() => setToast(null), 4000)
@@ -120,10 +141,12 @@ function ProductsContent({ entitlements }) {
         setProducts(res.products || [])
         if (res.limits) setLimits(res.limits)
         setCatalogCategories(optRes.categories || [])
-        setCatalogBrands(optRes.brands || [])
+        setCatalogBrands(optRes.allBrands || optRes.brands || [])
         setAllBrands(optRes.allBrands || optRes.brands || [])
         setCatalogPhoneModels(optRes.phoneModels || [])
         setAllPhoneModels(optRes.allPhoneModels || optRes.phoneModels || [])
+        setHasActiveOffer(Boolean(optRes.hasActiveOffer))
+        setActiveOffer(optRes.activeOffer || null)
       })
       .catch((err) => {
         if (active) showToast('error', err.message || 'Failed to load products')
@@ -174,9 +197,15 @@ function ProductsContent({ entitlements }) {
 
   const openEdit = (p) => {
     setEditing(p)
-    const imgs = (p.images || []).map((url, idx) => ({
+    const rawList =
+      Array.isArray(p.images) && p.images.length > 0
+        ? p.images
+        : p.image
+          ? [p.image]
+          : []
+    const imgs = rawList.map((url, idx) => ({
       url,
-      publicId: p.imagePublicIds?.[idx] || '',
+      publicId: p.imagePublicIds?.[idx] || (idx === 0 ? p.imagePublicId || '' : ''),
     }))
     setForm({
       name: p.name || '',
@@ -205,11 +234,22 @@ function ProductsContent({ entitlements }) {
     })
 
   const handleProductImagesUpload = async (e) => {
-    const files = Array.from(e.target.files || [])
+    const rawFiles = Array.from(e.target.files || [])
     e.target.value = ''
-    if (!files.length) return
+    const files = rawFiles
+      .filter((f) => !f.name.startsWith('.') && /\.(jpe?g|png|webp)$/i.test(f.name))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
+    if (!files.length) {
+      if (rawFiles.length > 0) {
+        showToast('error', 'No supported image files (.jpg, .png, .webp) found in selection.')
+      }
+      return
+    }
     if (form.uploadedImages.length + files.length > limits.imagesPerProduct) {
-      showToast('error', `Your plan allows up to ${limits.imagesPerProduct} images per product.`)
+      showToast(
+        'error',
+        `Image limit exceeded (${form.uploadedImages.length + files.length} selected). Your subscription plan allows up to ${limits.imagesPerProduct} images per product.`
+      )
       return
     }
     const oversized = files.find((f) => f.size > 5 * 1024 * 1024)
@@ -298,6 +338,60 @@ function ProductsContent({ entitlements }) {
     }
   }
 
+  const handleStickerImageUpload = async (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    if (file.size > 5 * 1024 * 1024) {
+      showToast('error', 'Sticker image must be under 5 MB.')
+      return
+    }
+    setUploadingStickerImg(true)
+    try {
+      const fileData = await readFileAsDataUrl(file)
+      const res = await vendorFetch('/api/vendor/upload-image', {
+        method: 'POST',
+        body: JSON.stringify({ fileData, folder: 'apexguard/stickers' }),
+      })
+      setNewStickerForm((prev) => ({ ...prev, image: res.url }))
+      showToast('success', 'Sticker image uploaded to Cloudinary.')
+    } catch (err) {
+      showToast('error', err.message || 'Cloudinary upload failed')
+    } finally {
+      setUploadingStickerImg(false)
+    }
+  }
+
+  const handleCreateSticker = async (e) => {
+    e.preventDefault()
+    if (!newStickerForm.name?.trim()) {
+      showToast('error', 'Sticker name is required.')
+      return
+    }
+    setSavingSticker(true)
+    try {
+      const res = await vendorFetch('/api/vendor/stickers', {
+        method: 'POST',
+        body: JSON.stringify(newStickerForm),
+      })
+      setStickerModalOpen(false)
+      setNewStickerForm({
+        name: '',
+        sku: '',
+        colour: '',
+        theme: '',
+        pattern: '',
+        no_of_sticker: 1,
+        image: '',
+      })
+      showToast('success', `Sticker "${res.sticker?.name}" added to active offer!`)
+    } catch (err) {
+      showToast('error', err.message || 'Failed to add sticker')
+    } finally {
+      setSavingSticker(false)
+    }
+  }
+
   const handleCreatePhoneModel = async (e) => {
     e.preventDefault()
     setSavingModel(true)
@@ -309,6 +403,13 @@ function ProductsContent({ entitlements }) {
       const created = res.phoneModel
       setAllPhoneModels((prev) => [...prev, created])
       setCatalogPhoneModels((prev) => [...prev, created])
+      if (created?.brandId?._id) {
+        setCatalogBrands((prev) =>
+          prev.some((b) => b._id === created.brandId._id)
+            ? prev
+            : [...prev, created.brandId]
+        )
+      }
       setForm((prev) => ({
         ...prev,
         phoneModelId: created._id,
@@ -334,24 +435,53 @@ function ProductsContent({ entitlements }) {
       return
     }
 
+    const prevProducts = products
+    const payload = {
+      name: form.name,
+      sku: form.sku,
+      category: form.category,
+      categoryId: form.categoryId || undefined,
+      phoneModelId: form.phoneModelId || undefined,
+      compatibleModels: form.compatibleModels,
+      wholesalePrice: Number(form.wholesalePrice),
+      stockQuantity: Number(form.stockQuantity),
+      lowStockThreshold: Number(form.lowStockThreshold),
+      image: images[0] || '',
+      images,
+      imagePublicIds,
+      description: form.description,
+      features: parseListInput(form.featuresText),
+      specifications: parseSpecsInput(form.specificationsText),
+    }
+
     setSaving(true)
-    try {
-      const payload = {
-        name: form.name,
-        sku: form.sku,
-        category: form.category,
-        categoryId: form.categoryId || undefined,
-        phoneModelId: form.phoneModelId || undefined,
-        compatibleModels: form.compatibleModels,
-        wholesalePrice: Number(form.wholesalePrice),
-        stockQuantity: Number(form.stockQuantity),
-        lowStockThreshold: Number(form.lowStockThreshold),
-        images,
-        imagePublicIds,
-        description: form.description,
-        features: parseListInput(form.featuresText),
-        specifications: parseSpecsInput(form.specificationsText),
+    setModalOpen(false)
+    const tempId = `temp-vp-${Date.now()}`
+
+    if (editing) {
+      setProducts((curr) =>
+        curr.map((p) =>
+          p._id === editing._id
+            ? {
+                ...p,
+                ...payload,
+                compatibleModels: parseListInput(form.compatibleModels),
+              }
+            : p
+        )
+      )
+    } else {
+      const optimisticItem = {
+        _id: tempId,
+        ...payload,
+        compatibleModels: parseListInput(form.compatibleModels),
+        approvalStatus: 'approved',
+        isActive: true,
       }
+      setProducts((curr) => [optimisticItem, ...curr])
+    }
+
+    try {
       if (editing) {
         const res = await vendorFetch(`/api/vendor/products/${editing._id}`, {
           method: 'PATCH',
@@ -366,11 +496,13 @@ function ProductsContent({ entitlements }) {
           method: 'POST',
           body: JSON.stringify(payload),
         })
-        setProducts((curr) => [res.product, ...curr])
-        showToast('success', 'Product submitted for approval.')
+        setProducts((curr) =>
+          curr.map((p) => (p._id === tempId ? res.product : p))
+        )
+        showToast('success', 'Product added to catalogue.')
       }
-      setModalOpen(false)
     } catch (err) {
+      setProducts(prevProducts)
       showToast('error', err.message || 'Could not save product')
     } finally {
       setSaving(false)
@@ -378,6 +510,10 @@ function ProductsContent({ entitlements }) {
   }
 
   const handleArchive = async (p) => {
+    const prevProducts = products
+    setProducts((curr) =>
+      curr.map((item) => (item._id === p._id ? { ...item, isActive: false } : item))
+    )
     try {
       const res = await vendorFetch(`/api/vendor/products/${p._id}`, {
         method: 'PATCH',
@@ -386,6 +522,7 @@ function ProductsContent({ entitlements }) {
       setProducts((curr) => curr.map((item) => (item._id === p._id ? res.product : item)))
       showToast('success', 'Product archived.')
     } catch (err) {
+      setProducts(prevProducts)
       showToast('error', err.message || 'Archive failed')
     }
   }
@@ -403,11 +540,11 @@ function ProductsContent({ entitlements }) {
   }
 
   const modelsForSelectedBrand = useMemo(() => {
-    if (!brandFilter) return catalogPhoneModels
-    return catalogPhoneModels.filter(
+    if (!brandFilter) return allPhoneModels
+    return allPhoneModels.filter(
       (m) => String(m.brandId?._id || m.brandId || '') === brandFilter
     )
-  }, [catalogPhoneModels, brandFilter])
+  }, [allPhoneModels, brandFilter])
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -463,6 +600,16 @@ function ProductsContent({ entitlements }) {
             <Plus className="h-4 w-4" />
             Add Phone Model
           </button>
+          {hasActiveOffer && (
+            <button
+              type="button"
+              onClick={() => setStickerModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-[#DBEAFE] px-4 py-2.5 text-xs font-semibold text-[#102A56] hover:bg-blue-200 cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              Add Sticker
+            </button>
+          )}
           <button
             type="button"
             onClick={openCreate}
@@ -567,23 +714,55 @@ function ProductsContent({ entitlements }) {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filtered.map((p) => (
+          {filtered.map((p) => {
+            const cardImgs = Array.isArray(p.images) ? p.images.filter(Boolean) : []
+            return (
             <div
               key={p._id}
-              className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xs flex flex-col justify-between gap-4"
+              onClick={() => {
+                setDetailProduct(p)
+                setDetailImageIdx(0)
+                setDetailExpanded(false)
+              }}
+              className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xs flex flex-col justify-between gap-4 cursor-pointer hover:border-[#2563EB] hover:shadow-md transition-all"
             >
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-[11px] font-bold text-zinc-500">{p.sku}</span>
                   <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-[10px] font-bold uppercase text-zinc-700">
                     {p.isActive === false ? 'archived' : p.approvalStatus || 'pending'}
                   </span>
                 </div>
+                {cardImgs.length > 0 && (
+                  <div className="relative h-32 w-full rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center overflow-hidden p-2">
+                    <img
+                      src={cardImgs[0]}
+                      alt={p.name}
+                      className="max-h-full max-w-full object-contain"
+                    />
+                    {cardImgs.length > 1 && (
+                      <span className="absolute top-2 right-2 rounded-full bg-white/95 border border-slate-200 px-2 py-0.5 text-[10px] font-bold text-[#102A56]">
+                        {cardImgs.length} photos
+                      </span>
+                    )}
+                  </div>
+                )}
                 <h3 className="text-base font-bold text-zinc-950 m-0">{p.name}</h3>
-                <p className="text-xs text-zinc-500 m-0">{p.category}</p>
+                <p className="text-xs text-zinc-500 m-0">
+                  {p.category}
+                  {(p.phoneBrandId?.name || p.phoneModelId?.brandId?.name || p.phoneModelId?.name) && (
+                    <span className="ml-1.5 inline-flex items-center rounded-full bg-blue-50 border border-blue-200 px-2 py-0.5 text-[10px] font-semibold text-[#102A56]">
+                      {p.phoneBrandId?.name || p.phoneModelId?.brandId?.name || ''}
+                      {p.phoneModelId?.name ? ` • ${p.phoneModelId.name}` : ''}
+                    </span>
+                  )}
+                </p>
                 <div className="flex items-baseline justify-between pt-1">
                   <span className="text-lg font-extrabold text-zinc-950">
                     ₹{Number(p.wholesalePrice).toLocaleString('en-IN')}
+                  </span>
+                  <span className="text-[11px] font-semibold text-[#2563EB]">
+                    View details →
                   </span>
                 </div>
               </div>
@@ -592,7 +771,7 @@ function ProductsContent({ entitlements }) {
                 <span className="text-xs font-semibold text-zinc-700">
                   Stock: {p.stockQuantity}
                 </span>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
                   <button
                     type="button"
                     onClick={() => openEdit(p)}
@@ -620,7 +799,8 @@ function ProductsContent({ entitlements }) {
                 </div>
               </div>
             </div>
-          ))}
+            )
+          })}
         </div>
       )}
 
@@ -800,8 +980,20 @@ function ProductsContent({ entitlements }) {
                       const label = `${m.brandId?.name ? m.brandId.name + ' ' : ''}${m.name}`.toLowerCase()
                       return !compatSearch.trim() || label.includes(compatSearch.trim().toLowerCase())
                     }).length === 0 && (
-                      <div className="px-3 py-2.5 text-xs text-zinc-400">
-                        No matching added models found.
+                      <div className="px-3 py-2.5 text-xs bg-amber-50 text-amber-900 flex items-center justify-between gap-2">
+                        <span>
+                          Warning: Phone model &ldquo;{compatSearch.trim()}&rdquo; is not present. Please add this model first.
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNewModelForm((prev) => ({ ...prev, name: compatSearch.trim() }))
+                            setModelModalOpen(true)
+                          }}
+                          className="shrink-0 rounded-lg bg-[#2563EB] px-2.5 py-1 text-[11px] font-bold text-white border-none cursor-pointer"
+                        >
+                          + Add Model
+                        </button>
                       </div>
                     )}
                   </div>
@@ -849,38 +1041,125 @@ function ProductsContent({ entitlements }) {
                     <span className="text-[11px] font-semibold text-[#2563EB]">Uploading to Cloudinary...</span>
                   )}
                 </div>
-                <input
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  disabled={uploadingImages || form.uploadedImages.length >= limits.imagesPerProduct}
-                  onChange={handleProductImagesUpload}
-                  className="block w-full text-xs text-zinc-600 file:mr-3 file:rounded-lg file:border-0 file:bg-[#2563EB] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-[#1d4ed8]"
-                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    disabled={uploadingImages || form.uploadedImages.length >= limits.imagesPerProduct}
+                    onChange={handleProductImagesUpload}
+                    className="block flex-1 min-w-[200px] text-xs text-zinc-600 file:mr-3 file:rounded-lg file:border-0 file:bg-[#2563EB] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-[#1d4ed8]"
+                  />
+                  <label
+                    className={`inline-flex items-center gap-1.5 rounded-lg border border-[#2563EB] bg-white px-3 py-1.5 text-xs font-semibold text-[#2563EB] hover:bg-blue-50 ${
+                      uploadingImages || form.uploadedImages.length >= limits.imagesPerProduct
+                        ? 'opacity-40 pointer-events-none'
+                        : 'cursor-pointer'
+                    }`}
+                  >
+                    <span>Select Folder</span>
+                    <input
+                      type="file"
+                      webkitdirectory=""
+                      directory=""
+                      multiple
+                      accept="image/*"
+                      disabled={uploadingImages || form.uploadedImages.length >= limits.imagesPerProduct}
+                      onChange={handleProductImagesUpload}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
                 {form.uploadedImages.length > 0 && (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
-                    {form.uploadedImages.map((img, idx) => (
-                      <div key={idx} className="relative rounded-xl border border-zinc-200 bg-zinc-50 p-1.5 space-y-1">
-                        <img src={img.url} alt={`Product ${idx + 1}`} className="w-full h-20 object-contain rounded-lg bg-white" />
-                        {img.publicId && (
-                          <div className="text-[10px] font-mono text-zinc-500 truncate" title={img.publicId}>
-                            ID: {img.publicId}
+                  <div className="space-y-1.5 pt-1">
+                    <div className="text-[11px] text-zinc-500">
+                      First image is the <strong>Primary</strong> image shown to customers, vendors, and admin. Use ★ or ← / → to reorder.
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {form.uploadedImages.map((img, idx) => (
+                        <div key={img.url || idx} className="relative rounded-xl border border-zinc-200 bg-zinc-50 p-1.5 space-y-1.5">
+                          {idx === 0 && (
+                            <span className="absolute top-1.5 left-1.5 z-10 rounded-full bg-[#2563EB] px-2 py-0.5 text-[9px] font-bold text-white shadow-xs">
+                              Primary
+                            </span>
+                          )}
+                          <img src={img.url} alt={`Product ${idx + 1}`} className="w-full h-20 object-contain rounded-lg bg-white" />
+                          {img.publicId && (
+                            <div className="text-[10px] font-mono text-zinc-500 truncate" title={img.publicId}>
+                              ID: {img.publicId}
+                            </div>
+                          )}
+                          <div className="flex items-center justify-center gap-1">
+                            {idx > 0 && (
+                              <button
+                                type="button"
+                                title="Set as Primary Image"
+                                onClick={() =>
+                                  setForm((prev) => {
+                                    const chosen = prev.uploadedImages[idx]
+                                    return {
+                                      ...prev,
+                                      uploadedImages: [
+                                        chosen,
+                                        ...prev.uploadedImages.filter((_, i) => i !== idx),
+                                      ],
+                                    }
+                                  })
+                                }
+                                className="rounded bg-blue-100 hover:bg-blue-200 px-1.5 py-0.5 text-[10px] font-bold text-[#102A56] border-none cursor-pointer"
+                              >
+                                ★ Primary
+                              </button>
+                            )}
+                            {idx > 0 && (
+                              <button
+                                type="button"
+                                title="Move Left"
+                                onClick={() =>
+                                  setForm((prev) => {
+                                    const next = [...prev.uploadedImages]
+                                    ;[next[idx - 1], next[idx]] = [next[idx], next[idx - 1]]
+                                    return { ...prev, uploadedImages: next }
+                                  })
+                                }
+                                className="rounded bg-zinc-200 hover:bg-zinc-300 px-1.5 py-0.5 text-[10px] font-bold text-zinc-700 border-none cursor-pointer"
+                              >
+                                ←
+                              </button>
+                            )}
+                            {idx < form.uploadedImages.length - 1 && (
+                              <button
+                                type="button"
+                                title="Move Right"
+                                onClick={() =>
+                                  setForm((prev) => {
+                                    const next = [...prev.uploadedImages]
+                                    ;[next[idx + 1], next[idx]] = [next[idx], next[idx + 1]]
+                                    return { ...prev, uploadedImages: next }
+                                  })
+                                }
+                                className="rounded bg-zinc-200 hover:bg-zinc-300 px-1.5 py-0.5 text-[10px] font-bold text-zinc-700 border-none cursor-pointer"
+                              >
+                                →
+                              </button>
+                            )}
                           </div>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setForm((prev) => ({
-                              ...prev,
-                              uploadedImages: prev.uploadedImages.filter((_, i) => i !== idx),
-                            }))
-                          }
-                          className="absolute top-1 right-1 rounded-full bg-white/90 border border-zinc-200 p-0.5 text-zinc-600 hover:text-rose-600 cursor-pointer"
-                        >
-                          <X className="h-3 w-3" />
-                        </button>
-                      </div>
-                    ))}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setForm((prev) => ({
+                                ...prev,
+                                uploadedImages: prev.uploadedImages.filter((_, i) => i !== idx),
+                              }))
+                            }
+                            className="absolute top-1 right-1 rounded-full bg-white/90 border border-zinc-200 p-0.5 text-zinc-600 hover:text-rose-600 cursor-pointer"
+                            title="Remove Image"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>
@@ -1104,6 +1383,331 @@ function ProductsContent({ entitlements }) {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {stickerModalOpen && hasActiveOffer && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setStickerModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl bg-white p-6 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
+              <div>
+                <h2 className="text-lg font-bold text-zinc-950 m-0">Add Offer Sticker</h2>
+                {activeOffer?.title && (
+                  <p className="text-[11px] text-[#2563EB] font-semibold m-0 mt-0.5">
+                    Active Offer: {activeOffer.title}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setStickerModalOpen(false)}
+                className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-100 bg-transparent border-none cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateSticker} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-semibold text-zinc-700 mb-1">Sticker Name *</label>
+                <input
+                  required
+                  type="text"
+                  value={newStickerForm.name}
+                  onChange={(e) => setNewStickerForm({ ...newStickerForm, name: e.target.value })}
+                  placeholder="e.g. Cyber Neon Pack"
+                  className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1">SKU</label>
+                  <input
+                    type="text"
+                    value={newStickerForm.sku}
+                    onChange={(e) => setNewStickerForm({ ...newStickerForm, sku: e.target.value.toUpperCase() })}
+                    placeholder="STK-001"
+                    className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1">Stickers in Pack</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={newStickerForm.no_of_sticker}
+                    onChange={(e) => setNewStickerForm({ ...newStickerForm, no_of_sticker: e.target.value })}
+                    className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1">Theme</label>
+                  <input
+                    type="text"
+                    value={newStickerForm.theme}
+                    onChange={(e) => setNewStickerForm({ ...newStickerForm, theme: e.target.value })}
+                    className="w-full rounded-xl border border-zinc-200 px-2.5 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1">Colour</label>
+                  <input
+                    type="text"
+                    value={newStickerForm.colour}
+                    onChange={(e) => setNewStickerForm({ ...newStickerForm, colour: e.target.value })}
+                    className="w-full rounded-xl border border-zinc-200 px-2.5 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1">Pattern</label>
+                  <input
+                    type="text"
+                    value={newStickerForm.pattern}
+                    onChange={(e) => setNewStickerForm({ ...newStickerForm, pattern: e.target.value })}
+                    className="w-full rounded-xl border border-zinc-200 px-2.5 py-2 text-xs"
+                  />
+                </div>
+              </div>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-semibold text-zinc-700">Sticker Image (Cloudinary)</label>
+                  {uploadingStickerImg && (
+                    <span className="text-[11px] font-semibold text-[#2563EB]">Uploading...</span>
+                  )}
+                </div>
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={uploadingStickerImg}
+                  onChange={handleStickerImageUpload}
+                  className="block w-full text-xs text-zinc-600 file:mr-3 file:rounded-lg file:border-0 file:bg-[#2563EB] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
+                />
+                {newStickerForm.image && (
+                  <img src={newStickerForm.image} alt="Sticker preview" className="w-full h-24 object-contain rounded-xl border border-zinc-200 bg-zinc-50" />
+                )}
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setStickerModalOpen(false)}
+                  className="rounded-full border border-zinc-200 bg-white px-5 py-2 text-xs font-semibold text-zinc-700 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingSticker || uploadingStickerImg}
+                  className="rounded-full bg-[#4361EE] px-6 py-2 text-xs font-semibold text-white hover:bg-[#3451de] border-none cursor-pointer disabled:opacity-50"
+                >
+                  {savingSticker ? 'Saving...' : 'Save Sticker'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {detailProduct && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setDetailProduct(null)}
+        >
+          <div
+            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl bg-white p-6 space-y-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-zinc-100 pb-3">
+              <div>
+                <div className="flex items-center gap-2 flex-wrap mb-1">
+                  <span className="font-mono text-xs font-bold text-zinc-500">{detailProduct.sku}</span>
+                  <span className="rounded-full bg-blue-50 border border-blue-200 px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#102A56]">
+                    {detailProduct.category}
+                  </span>
+                  <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-[10px] font-bold uppercase text-zinc-700">
+                    {detailProduct.isActive === false ? 'archived' : detailProduct.approvalStatus || 'pending'}
+                  </span>
+                </div>
+                <h2 className="text-xl font-extrabold text-[#102A56] m-0">{detailProduct.name}</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailProduct(null)}
+                className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-100 bg-transparent border-none cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {(() => {
+              const imgs = Array.isArray(detailProduct.images) ? detailProduct.images.filter(Boolean) : []
+              const feats = Array.isArray(detailProduct.features) ? detailProduct.features.filter(Boolean) : []
+              const specs = Object.entries(detailProduct.specifications || {}).filter(
+                ([k]) => !/^(pricingBasis|compatibility)$/i.test(k)
+              )
+              const visibleFeats = detailExpanded ? feats : feats.slice(0, 4)
+              const hasMore = feats.length > 4 || specs.length > 0
+
+              return (
+                <>
+                  {imgs.length > 0 && (
+                    <div className="space-y-2.5">
+                      <div className="relative h-64 w-full rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-center overflow-hidden p-4">
+                        <img
+                          src={imgs[detailImageIdx] || imgs[0]}
+                          alt={detailProduct.name}
+                          className="max-h-full max-w-full object-contain"
+                        />
+                        {imgs.length > 1 && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDetailImageIdx((prev) => (prev === 0 ? imgs.length - 1 : prev - 1))
+                              }
+                              className="absolute left-3 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-white border border-slate-200 shadow-sm flex items-center justify-center font-bold text-slate-700 cursor-pointer"
+                            >
+                              ‹
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDetailImageIdx((prev) => (prev === imgs.length - 1 ? 0 : prev + 1))
+                              }
+                              className="absolute right-3 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-white border border-slate-200 shadow-sm flex items-center justify-center font-bold text-slate-700 cursor-pointer"
+                            >
+                              ›
+                            </button>
+                            <span className="absolute top-2.5 right-3 rounded-full bg-white/95 border border-slate-200 px-2.5 py-0.5 text-[11px] font-bold text-[#102A56]">
+                              {detailImageIdx + 1} / {imgs.length}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      {imgs.length > 1 && (
+                        <div className="flex items-center gap-2 overflow-x-auto py-1">
+                          {imgs.map((imgUrl, idx) => (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={() => setDetailImageIdx(idx)}
+                              className={`w-14 h-14 rounded-xl p-1 bg-white border shrink-0 cursor-pointer overflow-hidden ${
+                                detailImageIdx === idx
+                                  ? 'border-[#2563EB] ring-2 ring-[#2563EB]/20'
+                                  : 'border-slate-200 opacity-70 hover:opacity-100'
+                              }`}
+                            >
+                              <img src={imgUrl} alt="" className="w-full h-full object-contain" />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
+                      <div className="text-[10px] font-bold uppercase text-slate-500">Price</div>
+                      <div className="text-base font-extrabold text-[#102A56]">
+                        ₹{Number(detailProduct.wholesalePrice).toLocaleString('en-IN')}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
+                      <div className="text-[10px] font-bold uppercase text-slate-500">Stock</div>
+                      <div className="text-base font-extrabold text-[#102A56]">
+                        {detailProduct.stockQuantity} units
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 col-span-2">
+                      <div className="text-[10px] font-bold uppercase text-slate-500">Compatible Models</div>
+                      <div className="text-xs font-semibold text-slate-800 mt-0.5">
+                        {Array.isArray(detailProduct.compatibleModels) && detailProduct.compatibleModels.length > 0
+                          ? detailProduct.compatibleModels.join(', ')
+                          : detailProduct.phoneModelId?.name || '—'}
+                      </div>
+                    </div>
+                  </div>
+
+                  {detailProduct.description && (
+                    <div>
+                      <div className="text-xs font-bold uppercase text-slate-400 mb-1">Description</div>
+                      <p className="text-sm text-slate-700 m-0 leading-relaxed">{detailProduct.description}</p>
+                    </div>
+                  )}
+
+                  {feats.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="text-xs font-bold uppercase text-slate-400">Features</div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {visibleFeats.map((feat, idx) => (
+                          <div
+                            key={idx}
+                            className="flex items-center gap-2 rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-800"
+                          >
+                            <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                            <span>{feat}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {detailExpanded && specs.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="text-xs font-bold uppercase text-slate-400">Specifications</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {specs.map(([k, v]) => (
+                          <span
+                            key={k}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-800"
+                          >
+                            <span className="text-slate-500 capitalize">{k}:</span>
+                            <span>{String(v)}</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {hasMore && (
+                    <button
+                      type="button"
+                      onClick={() => setDetailExpanded((prev) => !prev)}
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-[#2563EB] bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-lg border border-blue-200 cursor-pointer"
+                    >
+                      {detailExpanded ? 'View less' : 'View more (features & specifications)'}
+                    </button>
+                  )}
+                </>
+              )
+            })()}
+
+            <div className="flex justify-end gap-2 border-t border-zinc-100 pt-3">
+              <button
+                type="button"
+                onClick={() => {
+                  const p = detailProduct
+                  setDetailProduct(null)
+                  openEdit(p)
+                }}
+                className="rounded-full border border-zinc-200 bg-white px-5 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 cursor-pointer"
+              >
+                Edit Product
+              </button>
+              <button
+                type="button"
+                onClick={() => setDetailProduct(null)}
+                className="rounded-full bg-[#2563EB] px-6 py-2 text-xs font-semibold text-white hover:bg-[#1d4ed8] border-none cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}

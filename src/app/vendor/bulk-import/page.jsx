@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import * as XLSX from 'xlsx'
 import {
   FileSpreadsheet,
@@ -12,6 +12,8 @@ import {
   Trash2,
   UploadCloud,
   Loader2,
+  Plus,
+  ImagePlus,
 } from 'lucide-react'
 import VendorShell from '../_components/VendorShell'
 import { vendorFetch } from '../../_lib/vendorApi'
@@ -27,49 +29,155 @@ const IMPORT_TABS = [
   { id: 'products', label: '3. Products (Full Catalog)' },
 ]
 
-function normalizeRelPath(raw) {
-  return String(raw || '')
-    .replace(/\\/g, '/')
-    .replace(/\/+/g, '/')
-    .replace(/^(\.\/)+/, '')
-    .replace(/^\/+/, '')
-    .trim()
-}
-
-function stripRootFolder(relPath) {
-  const parts = normalizeRelPath(relPath).split('/')
-  if (parts.length >= 2) {
-    return parts.slice(1).join('/')
+function normalizeRowForTab(raw, tab) {
+  if (tab === 'brands') {
+    return {
+      brandName: String(raw.brandName || raw.name || '').trim(),
+    }
   }
-  return normalizeRelPath(relPath)
+  if (tab === 'models') {
+    return {
+      phoneBrand: String(raw.phoneBrand || raw.brandName || '').trim(),
+      modelName: String(raw.modelName || raw.name || '').trim(),
+    }
+  }
+  return {
+    name: String(raw.name || raw.productName || '').trim(),
+    sku: String(raw.sku || raw.productSKU || '').trim().toUpperCase(),
+    price: raw.price !== '' && raw.price !== undefined ? String(raw.price) : '',
+    category: String(raw.category || '').trim(),
+    stock: raw.stock !== '' && raw.stock !== undefined ? String(raw.stock) : '0',
+    lowStockThreshold:
+      raw.lowStockThreshold !== '' && raw.lowStockThreshold !== undefined
+        ? String(raw.lowStockThreshold)
+        : '10',
+    compatibleModels: String(raw.compatibleModels || '').trim(),
+    description: String(raw.description || '').trim(),
+    features: String(raw.features || '').trim(),
+    specifications:
+      typeof raw.specifications === 'object' && raw.specifications !== null
+        ? JSON.stringify(raw.specifications)
+        : String(raw.specifications || '').trim(),
+  }
 }
 
-function isDirectImageUrlOrDataUri(val) {
-  const s = String(val || '').trim()
-  return /^https?:\/\/.+/i.test(s) || /^data:image\/.+;base64,.+/i.test(s)
-}
-
-function BulkImportContent() {
-  const folderInputRef = useRef(null)
-  const fallbackInputRef = useRef(null)
-
+function BulkImportContent({ entitlements }) {
   const [importType, setImportType] = useState('brands')
-  const [supportsDirectory, setSupportsDirectory] = useState(true)
   const [spreadsheetFile, setSpreadsheetFile] = useState(null)
   const [rows, setRows] = useState([])
-  const [selectedImages, setSelectedImages] = useState([])
-  const [fallbackPrefix, setFallbackPrefix] = useState('products/')
+  // Map of rowIndex (number) -> array of { key, file, previewUrl, validFormat, validSize, name }
+  const [rowImages, setRowImages] = useState({})
 
   const [catalogMeta, setCatalogMeta] = useState({ brands: [], models: [], categories: [] })
+  const [maxImagesPerProduct, setMaxImagesPerProduct] = useState(
+    entitlements?.limits?.imagesPerProduct || 5
+  )
   const [importing, setImporting] = useState(false)
   const [job, setJob] = useState(null)
   const [apiError, setApiError] = useState('')
+  const [toast, setToast] = useState(null)
+
+  const [addModelModalOpen, setAddModelModalOpen] = useState(false)
+  const [newModelForm, setNewModelForm] = useState({
+    brandId: '',
+    name: '',
+    image: '',
+    imagePublicId: '',
+  })
+  const [uploadingModelImg, setUploadingModelImg] = useState(false)
+  const [savingNewModel, setSavingNewModel] = useState(false)
+
+  const openAddMissingModel = (rawName) => {
+    const clean = String(rawName || '').trim()
+    let matchedBrandId = ''
+    let modelOnlyName = clean
+    for (const b of catalogMeta.brands) {
+      const bName = String(b.name || '').trim()
+      if (bName && clean.toLowerCase().startsWith(bName.toLowerCase() + ' ')) {
+        matchedBrandId = b._id
+        modelOnlyName = clean.slice(bName.length).trim()
+        break
+      }
+    }
+    setNewModelForm({
+      brandId: matchedBrandId || catalogMeta.brands[0]?._id || '',
+      name: modelOnlyName,
+      image: '',
+      imagePublicId: '',
+    })
+    setAddModelModalOpen(true)
+  }
+
+  const handleModelImageUpload = async (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    if (file.size > MAX_IMAGE_BYTES) {
+      showToast('Phone model image must be under 5 MB.')
+      return
+    }
+    setUploadingModelImg(true)
+    try {
+      const fileData = await new Promise((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '')
+        reader.onerror = () => reject(new Error('Failed to read file'))
+        reader.readAsDataURL(file)
+      })
+      const res = await vendorFetch('/api/vendor/upload-image', {
+        method: 'POST',
+        body: JSON.stringify({ fileData, folder: 'apexguard/phone-models' }),
+      })
+      setNewModelForm((prev) => ({
+        ...prev,
+        image: res.url,
+        imagePublicId: res.publicId,
+      }))
+    } catch (err) {
+      showToast(err.message || 'Image upload failed')
+    } finally {
+      setUploadingModelImg(false)
+    }
+  }
+
+  const handleCreateMissingModel = async (e) => {
+    e.preventDefault()
+    if (!newModelForm.brandId || !newModelForm.name.trim()) {
+      showToast('Brand and model name are required.')
+      return
+    }
+    setSavingNewModel(true)
+    try {
+      const res = await vendorFetch('/api/vendor/phone-models', {
+        method: 'POST',
+        body: JSON.stringify({
+          brandId: newModelForm.brandId,
+          name: newModelForm.name.trim(),
+          image: newModelForm.image || undefined,
+          imagePublicId: newModelForm.imagePublicId || undefined,
+        }),
+      })
+      if (res?.phoneModel) {
+        setCatalogMeta((prev) => ({
+          ...prev,
+          models: [...prev.models, res.phoneModel],
+        }))
+        showToast(`Phone model "${res.phoneModel.name}" added!`)
+      }
+      setAddModelModalOpen(false)
+    } catch (err) {
+      showToast(err.message || 'Failed to add phone model')
+    } finally {
+      setSavingNewModel(false)
+    }
+  }
+
+  const showToast = (message) => {
+    setToast(message)
+    setTimeout(() => setToast(null), 4000)
+  }
 
   useEffect(() => {
-    if (typeof document !== 'undefined') {
-      const inp = document.createElement('input')
-      setSupportsDirectory('webkitdirectory' in inp)
-    }
     vendorFetch('/api/vendor/catalog-options')
       .then((res) => {
         setCatalogMeta({
@@ -79,22 +187,30 @@ function BulkImportContent() {
         })
       })
       .catch(() => {})
+    vendorFetch('/api/vendor/products')
+      .then((res) => {
+        if (res?.limits?.imagesPerProduct) {
+          setMaxImagesPerProduct(res.limits.imagesPerProduct)
+        }
+      })
+      .catch(() => {})
   }, [job?.status])
 
   useEffect(() => {
     return () => {
-      selectedImages.forEach((img) => {
-        if (img.previewUrl) URL.revokeObjectURL(img.previewUrl)
+      Object.values(rowImages).forEach((list) => {
+        ;(list || []).forEach((img) => {
+          if (img.previewUrl) URL.revokeObjectURL(img.previewUrl)
+        })
       })
     }
-  }, [selectedImages])
+  }, [rowImages])
 
   const switchTab = (nextTab) => {
     setImportType(nextTab)
     setSpreadsheetFile(null)
     setRows([])
-    setSelectedImages([])
-    setFallbackPrefix(nextTab === 'models' ? 'phones/' : 'products/')
+    setRowImages({})
     setJob(null)
     setApiError('')
   }
@@ -114,110 +230,156 @@ function BulkImportContent() {
     try {
       const buffer = await file.arrayBuffer()
       const wb = XLSX.read(buffer, { type: 'array' })
-      const firstSheet = wb.Sheets[wb.SheetNames[0]]
-      const parsedRows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' })
+      const preferred =
+        importType === 'brands' ? 'brands' : importType === 'models' ? 'phonemodels' : 'products'
+      const matchedName =
+        wb.SheetNames.find((n) => n.trim().toLowerCase() === preferred) || wb.SheetNames[0]
+      const targetSheet = wb.Sheets[matchedName]
+      const parsed = XLSX.utils.sheet_to_json(targetSheet, { defval: '' })
       setSpreadsheetFile(file)
-      setRows(parsedRows)
+      setRows(parsed.map((r) => normalizeRowForTab(r, importType)))
+      setRowImages({})
     } catch {
       setApiError('Could not read the spreadsheet. Please use the downloadable template.')
     }
   }
 
-  const handleFolderSelect = (e, isFallback = false) => {
-    const files = Array.from(e.target.files || [])
-    e.target.value = ''
-    if (!files.length) return
-    setApiError('')
-    setJob(null)
-
-    const prefix = normalizeRelPath(fallbackPrefix)
-    const mapped = files
-      .filter((f) => !f.name.startsWith('.'))
-      .map((file, idx) => {
-        const rawRel = file.webkitRelativePath
-          ? file.webkitRelativePath
-          : isFallback && prefix
-            ? `${prefix.replace(/\/$/, '')}/${file.name}`
-            : file.name
-        const cleanFull = normalizeRelPath(rawRel)
-        const relPath = file.webkitRelativePath ? stripRootFolder(cleanFull) : cleanFull
-        const validFormat = ALLOWED_MIME.has(file.type) && ALLOWED_EXT.test(file.name)
-        const validSize = file.size <= MAX_IMAGE_BYTES
-
-        return {
-          id: `${cleanFull}-${idx}-${Date.now()}`,
-          file,
-          relPath,
-          fullPath: cleanFull,
-          previewUrl: validFormat ? URL.createObjectURL(file) : null,
-          validFormat,
-          validSize,
-        }
-      })
-
-    setSelectedImages(mapped)
+  const updateRowField = (rowIdx, field, value) => {
+    setRows((prev) => prev.map((r, i) => (i === rowIdx ? { ...r, [field]: value } : r)))
   }
 
-  const removeImage = (id) => {
-    setSelectedImages((prev) => {
-      const target = prev.find((i) => i.id === id)
+  const isRowFulfilled = (r) => {
+    if (importType === 'brands') {
+      return Boolean(String(r.brandName || '').trim())
+    }
+    if (importType === 'models') {
+      return Boolean(String(r.phoneBrand || '').trim() && String(r.modelName || '').trim())
+    }
+    return Boolean(
+      String(r.name || '').trim() &&
+        String(r.sku || '').trim() &&
+        Number(r.price) > 0 &&
+        String(r.category || '').trim() &&
+        String(r.compatibleModels || '').trim()
+    )
+  }
+
+  const addEmptyRow = () => {
+    const incompleteIdx = rows.findIndex((r) => !isRowFulfilled(r))
+    if (incompleteIdx !== -1) {
+      showToast(
+        `Please complete Row ${incompleteIdx + 2} before adding a new row.`
+      )
+      return
+    }
+    setRows((prev) => [...prev, normalizeRowForTab({}, importType)])
+  }
+
+  const deleteRow = (rowIdx) => {
+    setRows((prev) => prev.filter((_, i) => i !== rowIdx))
+    setRowImages((prev) => {
+      const next = {}
+      Object.entries(prev).forEach(([k, v]) => {
+        const idx = Number(k)
+        if (idx === rowIdx) {
+          ;(v || []).forEach((img) => {
+            if (img.previewUrl) URL.revokeObjectURL(img.previewUrl)
+          })
+          return
+        }
+        next[idx > rowIdx ? idx - 1 : idx] = v
+      })
+      return next
+    })
+  }
+
+  const handleRowImagesSelect = (rowIdx, fileList, replaceAll = false) => {
+    const files = Array.from(fileList || [])
+      .filter((f) => !f.name.startsWith('.') && ALLOWED_EXT.test(f.name))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
+
+    if (!files.length) return
+    setApiError('')
+
+    const mapped = files.map((file, idx) => {
+      const validFormat = ALLOWED_MIME.has(file.type) && ALLOWED_EXT.test(file.name)
+      const validSize = file.size <= MAX_IMAGE_BYTES
+      return {
+        key: `r${rowIdx}-${Date.now()}-${idx}-${file.name}`,
+        name: file.name,
+        file,
+        previewUrl: validFormat ? URL.createObjectURL(file) : null,
+        validFormat,
+        validSize,
+      }
+    })
+
+    setRowImages((prev) => {
+      const existing = replaceAll ? [] : prev[rowIdx] || []
+      const combined = importType === 'models' ? mapped.slice(0, 1) : [...existing, ...mapped]
+      return { ...prev, [rowIdx]: combined }
+    })
+  }
+
+  const removeRowImage = (rowIdx, imgKey) => {
+    setRowImages((prev) => {
+      const list = prev[rowIdx] || []
+      const target = list.find((i) => i.key === imgKey)
       if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl)
-      return prev.filter((i) => i.id !== id)
+      return { ...prev, [rowIdx]: list.filter((i) => i.key !== imgKey) }
+    })
+  }
+
+  const reorderRowImage = (rowIdx, fromIdx, toIdx) => {
+    setRowImages((prev) => {
+      const list = [...(prev[rowIdx] || [])]
+      if (toIdx < 0 || toIdx >= list.length) return prev
+      const [item] = list.splice(fromIdx, 1)
+      list.splice(toIdx, 0, item)
+      return { ...prev, [rowIdx]: list }
+    })
+  }
+
+  const makePrimaryRowImage = (rowIdx, idx) => {
+    setRowImages((prev) => {
+      const list = [...(prev[rowIdx] || [])]
+      if (idx <= 0 || idx >= list.length) return prev
+      const [chosen] = list.splice(idx, 1)
+      return { ...prev, [rowIdx]: [chosen, ...list] }
     })
   }
 
   const validation = useMemo(() => {
     const errors = []
-    const imgLookup = new Map()
-    const invalidImages = []
+    let attachedImagesCount = 0
+    let invalidImagesCount = 0
 
     if (importType !== 'brands') {
-      selectedImages.forEach((img) => {
-        if (!img.validFormat || !img.validSize) {
-          invalidImages.push(img)
-          errors.push({
-            sheet: 'Images',
-            row: '-',
-            field: img.relPath,
-            message: !img.validFormat ? 'Unsupported format (use JPG, PNG, or WEBP)' : 'Image exceeds 5 MB',
-          })
-          return
-        }
-        imgLookup.set(img.relPath.toLowerCase(), img)
-        imgLookup.set(img.fullPath.toLowerCase(), img)
-        const baseName = img.fullPath.split('/').pop()?.toLowerCase()
-        if (baseName && !imgLookup.has(baseName)) {
-          imgLookup.set(baseName, img)
-        }
+      Object.entries(rowImages).forEach(([rIdxStr, list]) => {
+        const rowNum = Number(rIdxStr) + 2
+        ;(list || []).forEach((img) => {
+          if (!img.validFormat || !img.validSize) {
+            invalidImagesCount += 1
+            errors.push({
+              sheet: importType === 'models' ? 'PhoneModels' : 'Products',
+              row: rowNum,
+              field: 'images',
+              message: !img.validFormat
+                ? `Unsupported format for "${img.name}" (use JPG, PNG, or WEBP)`
+                : `"${img.name}" exceeds 5 MB limit`,
+            })
+          } else {
+            attachedImagesCount += 1
+          }
+        })
       })
-    }
-
-    const matchedKeys = new Set()
-    const missingRefs = []
-
-    const checkRef = (sheet, rowNum, field, val, allowMultiple = false) => {
-      if (!val || !String(val).trim()) return
-      const refs = allowMultiple
-        ? String(val).split(',').map((s) => s.trim()).filter(Boolean)
-        : [String(val).trim()]
-      for (const trimmed of refs) {
-        if (isDirectImageUrlOrDataUri(trimmed)) continue
-        const clean = normalizeRelPath(trimmed)
-        const key = clean.toLowerCase()
-        if (!imgLookup.has(key)) {
-          missingRefs.push(clean)
-          errors.push({ sheet, row: rowNum, field, message: `Missing image "${clean}" in selected folder (or enter an https:// URL)` })
-        } else {
-          matchedKeys.add(imgLookup.get(key).relPath.toLowerCase())
-        }
-      }
     }
 
     if (importType === 'brands') {
       const seen = new Set()
       rows.forEach((r, i) => {
         const row = i + 2
-        const name = String(r.brandName || r.name || '').trim()
+        const name = String(r.brandName || '').trim()
         if (!name) {
           errors.push({ sheet: 'Brands', row, field: 'brandName', message: 'brandName is required' })
         } else {
@@ -233,8 +395,8 @@ function BulkImportContent() {
       const seen = new Set()
       rows.forEach((r, i) => {
         const row = i + 2
-        const brandName = String(r.phoneBrand || r.brandName || '').trim()
-        const modelName = String(r.modelName || r.name || '').trim()
+        const brandName = String(r.phoneBrand || '').trim()
+        const modelName = String(r.modelName || '').trim()
         if (!brandName) {
           errors.push({ sheet: 'PhoneModels', row, field: 'phoneBrand', message: 'phoneBrand is required' })
         } else if (brandSet.size > 0 && !brandSet.has(brandName.toLowerCase())) {
@@ -254,7 +416,6 @@ function BulkImportContent() {
           }
           seen.add(key)
         }
-        checkRef('PhoneModels', row, 'phoneImage', r.phoneImage)
       })
     } else {
       const modelSet = new Set()
@@ -269,8 +430,8 @@ function BulkImportContent() {
 
       rows.forEach((r, i) => {
         const row = i + 2
-        const name = String(r.name || r.productName || '').trim()
-        const sku = String(r.sku || r.productSKU || '').trim().toUpperCase()
+        const name = String(r.name || '').trim()
+        const sku = String(r.sku || '').trim().toUpperCase()
         const price = Number(r.price)
         const category = String(r.category || '').trim()
         const compatList = String(r.compatibleModels || '')
@@ -301,29 +462,33 @@ function BulkImportContent() {
                 sheet: 'Products',
                 row,
                 field: 'compatibleModels',
-                message: `Phone model "${cm}" not found. Create this phone model first.`,
+                missingModelName: cm,
+                message: `Compatible phone model "${cm}" is not present. Please add this phone model first.`,
               })
             }
           })
         }
-        checkRef('Products', row, 'productImage', r.productImage, true)
+
+        const imgsForRow = (rowImages[i] || []).filter((img) => img.validFormat && img.validSize)
+        if (imgsForRow.length > maxImagesPerProduct) {
+          errors.push({
+            sheet: 'Products',
+            row,
+            field: 'images',
+            message: `Too many images (${imgsForRow.length}). Your subscription plan allows up to ${maxImagesPerProduct} image(s) per product.`,
+          })
+        }
       })
     }
 
-    const unusedCount = selectedImages.filter(
-      (img) => img.validFormat && img.validSize && !matchedKeys.has(img.relPath.toLowerCase())
-    ).length
-
     return {
       totalRows: rows.length,
-      matchedCount: matchedKeys.size,
-      missingCount: missingRefs.length,
-      unusedCount,
-      invalidImageCount: invalidImages.length,
+      attachedImagesCount,
+      invalidImagesCount,
       errors,
-      canImport: Boolean(spreadsheetFile) && rows.length > 0 && errors.length === 0,
+      canImport: rows.length > 0 && errors.length === 0,
     }
-  }, [importType, rows, selectedImages, spreadsheetFile, catalogMeta])
+  }, [importType, rows, rowImages, catalogMeta, maxImagesPerProduct])
 
   const handleStartImport = async () => {
     if (!validation.canImport) return
@@ -334,16 +499,23 @@ function BulkImportContent() {
     try {
       const formData = new FormData()
       formData.append('importType', importType)
-      formData.append('spreadsheet', spreadsheetFile)
+      formData.append('rows', JSON.stringify(rows))
+
       if (importType !== 'brands') {
-        const relPaths = []
-        selectedImages.forEach((img) => {
-          if (img.validFormat && img.validSize) {
-            formData.append('images', img.file)
-            relPaths.push(img.relPath)
+        const imageFileKeys = []
+        const rowImageKeys = {}
+        rows.forEach((_, rowIdx) => {
+          const validImgs = (rowImages[rowIdx] || []).filter((img) => img.validFormat && img.validSize)
+          if (validImgs.length > 0) {
+            rowImageKeys[String(rowIdx)] = validImgs.map((img) => img.key)
+            validImgs.forEach((img) => {
+              formData.append('images', img.file)
+              imageFileKeys.push(img.key)
+            })
           }
         })
-        formData.append('imageRelativePaths', JSON.stringify(relPaths))
+        formData.append('imageFileKeys', JSON.stringify(imageFileKeys))
+        formData.append('rowImageKeys', JSON.stringify(rowImageKeys))
       }
 
       const res = await fetch(`${BACKEND_URL}/api/vendor/bulk-import/start`, {
@@ -382,15 +554,15 @@ function BulkImportContent() {
   }
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6">
+    <div className="max-w-7xl mx-auto space-y-6">
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div className="min-w-0">
           <span className="inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase bg-[#DBEAFE] text-[#102A56] mb-1.5">
-            Excel / CSV + Direct Image URL or Folder
+            Excel / CSV + Editable Preview &amp; Image Upload
           </span>
           <h1 className="text-2xl font-extrabold text-[#102A56] m-0">Bulk Catalogue Import</h1>
           <p className="text-sm text-slate-600 mt-1 mb-0">
-            Enter an image URL directly in Excel/CSV or select a local image folder — no ZIP required.
+            Upload your Excel/CSV file (no image paths needed), edit any details in the table, and attach images directly before saving.
           </p>
         </div>
 
@@ -434,6 +606,23 @@ function BulkImportContent() {
         ))}
       </div>
 
+      {toast && (
+        <div
+          role="alert"
+          className="fixed top-20 right-4 z-50 max-w-sm rounded-2xl border border-amber-300 bg-amber-600 px-4 py-3 text-xs sm:text-sm font-bold text-white shadow-lg flex items-center gap-2.5"
+        >
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <span className="flex-1">{toast}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            className="text-white/80 hover:text-white bg-transparent border-none cursor-pointer font-bold text-base leading-none p-0"
+          >
+            ×
+          </button>
+        </div>
+      )}
+
       {apiError && (
         <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 flex items-center gap-2">
           <XCircle className="h-4 w-4 shrink-0" />
@@ -441,148 +630,81 @@ function BulkImportContent() {
         </div>
       )}
 
-      {/* Upload Cards */}
-      <div className={`grid grid-cols-1 ${importType === 'brands' ? '' : 'lg:grid-cols-2'} gap-5 items-stretch`}>
-        {/* Step 1: Spreadsheet */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 flex flex-col justify-between gap-4 shadow-2xs h-full">
-          <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#DBEAFE] text-[#2563EB] flex items-center justify-center shrink-0">
-              <FileSpreadsheet className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="text-base font-bold text-[#102A56] m-0">
-                Step 1: Upload {importType === 'brands' ? 'Brands' : importType === 'models' ? 'Phone Models' : 'Products'} Spreadsheet
-              </h2>
-              <p className="text-xs text-slate-500 mt-1 mb-0 leading-relaxed">
-                {importType === 'brands'
-                  ? 'Column required: brandName (no logo required)'
-                  : importType === 'models'
-                    ? 'Columns: phoneBrand, modelName, phoneImage (URL or relative path)'
-                    : 'Columns: name, sku, price, category, stock, lowStockThreshold, compatibleModels, productImage (URL or path), description, features, specifications'}
-              </p>
-            </div>
+      {job?.status === 'COMPLETED' && (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-900 flex items-center gap-2">
+          <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
+          <span>Completed bulk import!</span>
+        </div>
+      )}
+
+      {/* Step 1: Spreadsheet Upload */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-2xs">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-xl bg-[#DBEAFE] text-[#2563EB] flex items-center justify-center shrink-0">
+            <FileSpreadsheet className="h-5 w-5" />
           </div>
-
-          <div className="space-y-3">
-            <input
-              type="file"
-              accept=".xlsx,.csv"
-              onChange={handleSpreadsheetChange}
-              className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-xl file:border-0 file:bg-[#2563EB] file:px-4 file:py-2.5 file:text-xs file:font-semibold file:text-white hover:file:bg-[#1d4ed8] cursor-pointer"
-            />
-
-            {spreadsheetFile && (
-              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs">
-                <strong>{spreadsheetFile.name}</strong> • {rows.length} row(s) detected
-              </div>
-            )}
+          <div className="min-w-0">
+            <h2 className="text-base font-bold text-[#102A56] m-0">
+              Step 1: Upload {importType === 'brands' ? 'Brands' : importType === 'models' ? 'Phone Models' : 'Products'} Spreadsheet
+            </h2>
+            <p className="text-xs text-slate-500 mt-1 mb-0 leading-relaxed">
+              {importType === 'brands'
+                ? 'Column: brandName'
+                : importType === 'models'
+                  ? 'Columns: phoneBrand, modelName (upload images in the table below)'
+                  : `Columns: name, sku, price, category, stock, lowStockThreshold, compatibleModels, description, features, specifications (upload up to ${maxImagesPerProduct} images/product in the table below)`}
+            </p>
           </div>
         </div>
 
-        {/* Step 2: Image Folder (Optional if URLs are entered in Excel) */}
-        {importType !== 'brands' && (
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 flex flex-col justify-between gap-4 shadow-2xs h-full">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[#DBEAFE] text-[#2563EB] flex items-center justify-center shrink-0">
-                <FolderOpen className="h-5 w-5" />
-              </div>
-              <div className="min-w-0">
-                <h2 className="text-base font-bold text-[#102A56] m-0">
-                  Step 2: Select {importType === 'models' ? 'Phone Model' : 'Product'} Image Folder (Optional)
-                </h2>
-                <p className="text-xs text-slate-500 mt-1 mb-0 leading-relaxed">
-                  Only needed if your spreadsheet uses local relative paths instead of https:// image URLs.
-                </p>
-              </div>
-            </div>
-
-            <input
-              ref={folderInputRef}
-              type="file"
-              webkitdirectory=""
-              directory=""
-              multiple
-              accept="image/*"
-              onChange={(e) => handleFolderSelect(e, false)}
-              className="hidden"
-            />
-            <input
-              ref={fallbackInputRef}
-              type="file"
-              multiple
-              accept="image/*"
-              onChange={(e) => handleFolderSelect(e, true)}
-              className="hidden"
-            />
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => folderInputRef.current?.click()}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#2563EB] hover:bg-[#1d4ed8] px-4 py-2.5 text-xs font-semibold text-white border-none cursor-pointer"
-              >
-                <FolderOpen className="h-4 w-4" />
-                Select Image Folder
-              </button>
-              {selectedImages.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedImages([])}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 cursor-pointer"
-                >
-                  <Trash2 className="h-3.5 w-3.5" /> Clear Folder
-                </button>
-              )}
-            </div>
-
-            {!supportsDirectory && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 space-y-2">
-                <div>Directory upload unsupported. Select multiple files with folder prefix:</div>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    value={fallbackPrefix}
-                    onChange={(e) => setFallbackPrefix(e.target.value)}
-                    className="rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => fallbackInputRef.current?.click()}
-                    className="rounded-lg bg-amber-700 px-3 py-1 text-xs font-semibold text-white border-none cursor-pointer"
-                  >
-                    Select Files
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <div className="text-xs text-slate-600">
-              Selected: <strong>{selectedImages.length}</strong> • Matched: <strong>{validation.matchedCount}</strong> • Unused: <strong>{validation.unusedCount}</strong>
-            </div>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <input
+            type="file"
+            accept=".xlsx,.csv"
+            onChange={handleSpreadsheetChange}
+            className="block text-xs text-slate-600 file:mr-3 file:rounded-xl file:border-0 file:bg-[#2563EB] file:px-4 file:py-2.5 file:text-xs file:font-semibold file:text-white hover:file:bg-[#1d4ed8] cursor-pointer"
+          />
+          <button
+            type="button"
+            onClick={addEmptyRow}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-[#102A56] cursor-pointer"
+          >
+            <Plus className="h-3.5 w-3.5" /> Add Row
+          </button>
+        </div>
       </div>
 
-      {/* Validation & Preview */}
-      {(spreadsheetFile || selectedImages.length > 0) && (
+      {/* Editable Table + Validation Preview */}
+      {(spreadsheetFile || rows.length > 0) && (
         <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4 shadow-2xs">
-          <h2 className="text-base font-bold text-[#102A56] m-0">Pre-Import Validation &amp; Preview</h2>
-
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-            {[
-              { label: 'Rows', value: validation.totalRows },
-              { label: 'Matched Images', value: validation.matchedCount },
-              { label: 'Missing Images', value: validation.missingCount, danger: validation.missingCount > 0 },
-              { label: 'Invalid Images', value: validation.invalidImageCount, danger: validation.invalidImageCount > 0 },
-              { label: 'Errors', value: validation.errors.length, danger: validation.errors.length > 0 },
-            ].map((s) => (
-              <div key={s.label} className="rounded-xl border border-slate-200 bg-[#F1F5F9]/60 p-3">
-                <div className="text-[11px] font-semibold text-slate-500 uppercase">{s.label}</div>
-                <div className={`text-xl font-extrabold mt-0.5 ${s.danger ? 'text-rose-600' : 'text-[#102A56]'}`}>
-                  {s.value}
-                </div>
-              </div>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold text-[#102A56] m-0">
+                Step 2: Edit Details &amp; Upload Images (Before Saving to Database)
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5 mb-0">
+                {spreadsheetFile ? `${spreadsheetFile.name} • ` : ''}Edit any cell directly and upload/reorder images per row.
+              </p>
+            </div>
+            <div className="flex items-center gap-3 text-xs">
+              <span className="rounded-lg bg-slate-100 px-3 py-1.5 font-semibold text-[#102A56]">
+                Rows: <strong>{validation.totalRows}</strong>
+              </span>
+              {importType !== 'brands' && (
+                <span className="rounded-lg bg-blue-50 px-3 py-1.5 font-semibold text-[#2563EB]">
+                  Images: <strong>{validation.attachedImagesCount}</strong>
+                </span>
+              )}
+              <span
+                className={`rounded-lg px-3 py-1.5 font-semibold ${
+                  validation.errors.length > 0
+                    ? 'bg-rose-50 text-rose-700'
+                    : 'bg-emerald-50 text-emerald-700'
+                }`}
+              >
+                Errors: <strong>{validation.errors.length}</strong>
+              </span>
+            </div>
           </div>
 
           {validation.errors.length > 0 && (
@@ -602,7 +724,20 @@ function BulkImportContent() {
                       <td className="px-3.5 py-2 font-semibold">{err.sheet}</td>
                       <td className="px-3.5 py-2 font-mono">{err.row}</td>
                       <td className="px-3.5 py-2 font-mono text-rose-700">{err.field}</td>
-                      <td className="px-3.5 py-2 text-rose-800">{err.message}</td>
+                      <td className="px-3.5 py-2 text-rose-800">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span>{err.message}</span>
+                          {err.missingModelName && (
+                            <button
+                              type="button"
+                              onClick={() => openAddMissingModel(err.missingModelName)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#2563EB] hover:bg-[#1d4ed8] px-2.5 py-1 text-[11px] font-bold text-white border-none cursor-pointer shrink-0"
+                            >
+                              <Plus className="h-3 w-3" /> Add Model
+                            </button>
+                          )}
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -610,31 +745,358 @@ function BulkImportContent() {
             </div>
           )}
 
-          {importType !== 'brands' && selectedImages.length > 0 && (
-            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2.5 max-h-56 overflow-y-auto p-1">
-              {selectedImages.slice(0, 60).map((img) => (
-                <div key={img.id} className="relative rounded-xl border border-slate-200 bg-slate-50 p-1.5 space-y-1">
-                  {img.previewUrl ? (
-                    <img src={img.previewUrl} alt={img.relPath} className="w-full h-16 object-contain rounded-lg bg-white" />
-                  ) : (
-                    <div className="w-full h-16 rounded-lg bg-rose-50 flex items-center justify-center text-[10px] text-rose-600 font-bold">
-                      Invalid
-                    </div>
-                  )}
-                  <div className="text-[10px] font-mono text-slate-600 truncate" title={img.relPath}>
-                    {img.relPath}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => removeImage(img.id)}
-                    className="absolute top-1 right-1 rounded-full bg-white border border-slate-200 p-0.5 text-slate-500 hover:text-rose-600 cursor-pointer"
-                  >
-                    <Trash2 className="h-3 w-3" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
+          {/* Editable Data Table */}
+          <div className="overflow-x-auto rounded-xl border border-slate-200">
+            <table className="w-full text-xs">
+              <thead className="bg-slate-50 text-[#102A56] text-left">
+                {importType === 'brands' ? (
+                  <tr>
+                    <th className="px-3 py-2.5 w-14">Row</th>
+                    <th className="px-3 py-2.5">Brand Name *</th>
+                    <th className="px-3 py-2.5 w-16 text-right">Remove</th>
+                  </tr>
+                ) : importType === 'models' ? (
+                  <tr>
+                    <th className="px-3 py-2.5 w-14">Row</th>
+                    <th className="px-3 py-2.5 min-w-[200px]">Phone Model Image</th>
+                    <th className="px-3 py-2.5 min-w-[160px]">Phone Brand *</th>
+                    <th className="px-3 py-2.5 min-w-[200px]">Model Name *</th>
+                    <th className="px-3 py-2.5 w-16 text-right">Remove</th>
+                  </tr>
+                ) : (
+                  <tr>
+                    <th className="px-3 py-2.5 w-12">Row</th>
+                    <th className="px-3 py-2.5 min-w-[240px]">Product Images (max {maxImagesPerProduct})</th>
+                    <th className="px-3 py-2.5 min-w-[220px]">Name, SKU &amp; Description</th>
+                    <th className="px-3 py-2.5 min-w-[200px]">Category &amp; Compatible Models</th>
+                    <th className="px-3 py-2.5 min-w-[140px]">Price &amp; Stock</th>
+                    <th className="px-3 py-2.5 min-w-[220px]">Features &amp; Specifications</th>
+                    <th className="px-3 py-2.5 w-14 text-right">Remove</th>
+                  </tr>
+                )}
+              </thead>
+              <tbody className="divide-y divide-slate-100 bg-white">
+                {rows.map((r, idx) => {
+                  const rowNum = idx + 2
+                  const imgs = rowImages[idx] || []
+
+                  if (importType === 'brands') {
+                    return (
+                      <tr key={idx}>
+                        <td className="px-3 py-2 font-mono text-slate-500">{rowNum}</td>
+                        <td className="px-3 py-2">
+                          <input
+                            type="text"
+                            value={r.brandName || ''}
+                            onChange={(e) => updateRowField(idx, 'brandName', e.target.value)}
+                            placeholder="Brand name"
+                            className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-900"
+                          />
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          <button
+                            type="button"
+                            onClick={() => deleteRow(idx)}
+                            className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-50 bg-transparent border-none cursor-pointer"
+                            title="Remove row"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    )
+                  }
+
+                  if (importType === 'models') {
+                    return (
+                      <tr key={idx} className="align-top">
+                        <td className="px-3 py-2.5 font-mono text-slate-500">{rowNum}</td>
+                        <td className="px-3 py-2.5">
+                          <div className="flex items-center gap-2.5">
+                            {imgs[0]?.previewUrl ? (
+                              <div className="relative">
+                                <img
+                                  src={imgs[0].previewUrl}
+                                  alt={r.modelName || 'Model'}
+                                  className="w-12 h-12 object-contain rounded-lg border border-slate-200 bg-slate-50"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => removeRowImage(idx, imgs[0].key)}
+                                  className="absolute -top-1 -right-1 rounded-full bg-white border border-slate-200 px-1 text-[10px] font-bold text-rose-600 cursor-pointer"
+                                >
+                                  ×
+                                </button>
+                              </div>
+                            ) : null}
+                            <label className="inline-flex items-center gap-1.5 rounded-lg border border-[#2563EB] bg-blue-50/50 hover:bg-blue-100/70 px-2.5 py-1.5 text-[11px] font-semibold text-[#2563EB] cursor-pointer">
+                              <ImagePlus className="h-3.5 w-3.5" />
+                              <span>{imgs[0] ? 'Change' : 'Upload Image'}</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={(e) => {
+                                  handleRowImagesSelect(idx, e.target.files, true)
+                                  e.target.value = ''
+                                }}
+                                className="hidden"
+                              />
+                            </label>
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <select
+                            value={r.phoneBrand || ''}
+                            onChange={(e) => updateRowField(idx, 'phoneBrand', e.target.value)}
+                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800"
+                          >
+                            <option value="">Select Brand</option>
+                            {catalogMeta.brands.map((b) => (
+                              <option key={b._id} value={b.name}>
+                                {b.name}
+                              </option>
+                            ))}
+                            {r.phoneBrand &&
+                              !catalogMeta.brands.some(
+                                (b) => b.name.toLowerCase() === r.phoneBrand.toLowerCase()
+                              ) && <option value={r.phoneBrand}>{r.phoneBrand} (not found)</option>}
+                          </select>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <input
+                            type="text"
+                            value={r.modelName || ''}
+                            onChange={(e) => updateRowField(idx, 'modelName', e.target.value)}
+                            placeholder="Model name"
+                            className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-900"
+                          />
+                        </td>
+                        <td className="px-3 py-2.5 text-right">
+                          <button
+                            type="button"
+                            onClick={() => deleteRow(idx)}
+                            className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-50 bg-transparent border-none cursor-pointer"
+                            title="Remove row"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    )
+                  }
+
+                  return (
+                    <tr key={idx} className="align-top">
+                      <td className="px-3 py-3 font-mono text-slate-500">{rowNum}</td>
+                      <td className="px-3 py-3 space-y-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <label className="inline-flex items-center gap-1 rounded-lg bg-[#2563EB] hover:bg-[#1d4ed8] px-2.5 py-1.5 text-[11px] font-semibold text-white cursor-pointer">
+                            <ImagePlus className="h-3.5 w-3.5" />
+                            <span>Add Images</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              multiple
+                              onChange={(e) => {
+                                handleRowImagesSelect(idx, e.target.files, false)
+                                e.target.value = ''
+                              }}
+                              className="hidden"
+                            />
+                          </label>
+                          <label className="inline-flex items-center gap-1 rounded-lg border border-[#2563EB] bg-white hover:bg-blue-50 px-2.5 py-1.5 text-[11px] font-semibold text-[#2563EB] cursor-pointer">
+                            <FolderOpen className="h-3.5 w-3.5" />
+                            <span>Folder</span>
+                            <input
+                              type="file"
+                              webkitdirectory=""
+                              directory=""
+                              multiple
+                              accept="image/*"
+                              onChange={(e) => {
+                                handleRowImagesSelect(idx, e.target.files, false)
+                                e.target.value = ''
+                              }}
+                              className="hidden"
+                            />
+                          </label>
+                        </div>
+
+                        {imgs.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {imgs.map((img, imgIdx) => (
+                              <div
+                                key={img.key}
+                                className="relative rounded-lg border border-slate-200 bg-slate-50 p-1"
+                              >
+                                {img.previewUrl ? (
+                                  <img
+                                    src={img.previewUrl}
+                                    alt={img.name}
+                                    title={img.name}
+                                    className="w-12 h-12 object-contain rounded bg-white"
+                                  />
+                                ) : (
+                                  <div className="w-12 h-12 flex items-center justify-center bg-rose-50 text-[9px] text-rose-600 font-bold rounded">
+                                    Invalid
+                                  </div>
+                                )}
+                                {imgIdx === 0 && (
+                                  <span className="absolute top-0.5 left-0.5 rounded bg-[#2563EB] px-1 text-[8px] font-bold text-white">
+                                    Primary
+                                  </span>
+                                )}
+                                <div className="flex items-center justify-center gap-0.5 mt-0.5">
+                                  {imgIdx > 0 && (
+                                    <button
+                                      type="button"
+                                      title="Make Primary"
+                                      onClick={() => makePrimaryRowImage(idx, imgIdx)}
+                                      className="text-[9px] font-bold px-1 rounded bg-blue-100 text-[#102A56] border-none cursor-pointer"
+                                    >
+                                      ★
+                                    </button>
+                                  )}
+                                  {imgIdx > 0 && (
+                                    <button
+                                      type="button"
+                                      title="Move Left"
+                                      onClick={() => reorderRowImage(idx, imgIdx, imgIdx - 1)}
+                                      className="text-[9px] font-bold px-1 rounded bg-slate-200 text-slate-700 border-none cursor-pointer"
+                                    >
+                                      ←
+                                    </button>
+                                  )}
+                                  {imgIdx < imgs.length - 1 && (
+                                    <button
+                                      type="button"
+                                      title="Move Right"
+                                      onClick={() => reorderRowImage(idx, imgIdx, imgIdx + 1)}
+                                      className="text-[9px] font-bold px-1 rounded bg-slate-200 text-slate-700 border-none cursor-pointer"
+                                    >
+                                      →
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    title="Remove Image"
+                                    onClick={() => removeRowImage(idx, img.key)}
+                                    className="text-[9px] font-bold px-1 rounded bg-rose-100 text-rose-700 border-none cursor-pointer"
+                                  >
+                                    ×
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-3 py-3 space-y-1.5">
+                        <input
+                          type="text"
+                          value={r.name || ''}
+                          onChange={(e) => updateRowField(idx, 'name', e.target.value)}
+                          placeholder="Product name"
+                          className="w-full rounded-lg border border-slate-200 px-2 py-1 text-xs font-bold text-[#102A56]"
+                        />
+                        <input
+                          type="text"
+                          value={r.sku || ''}
+                          onChange={(e) => updateRowField(idx, 'sku', e.target.value.toUpperCase())}
+                          placeholder="SKU"
+                          className="w-full rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-mono"
+                        />
+                        <textarea
+                          rows={2}
+                          value={r.description || ''}
+                          onChange={(e) => updateRowField(idx, 'description', e.target.value)}
+                          placeholder="Description"
+                          className="w-full rounded-lg border border-slate-200 px-2 py-1 text-[11px]"
+                        />
+                      </td>
+                      <td className="px-3 py-3 space-y-1.5">
+                        <select
+                          value={r.category || ''}
+                          onChange={(e) => updateRowField(idx, 'category', e.target.value)}
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-800"
+                        >
+                          <option value="">Select Category</option>
+                          {catalogMeta.categories.map((c) => (
+                            <option key={c._id} value={c.name}>
+                              {c.name}
+                            </option>
+                          ))}
+                          {r.category &&
+                            !catalogMeta.categories.some(
+                              (c) => c.name.toLowerCase() === r.category.toLowerCase()
+                            ) && <option value={r.category}>{r.category} (not found)</option>}
+                        </select>
+                        <textarea
+                          rows={2}
+                          value={r.compatibleModels || ''}
+                          onChange={(e) => updateRowField(idx, 'compatibleModels', e.target.value)}
+                          placeholder="Apple iPhone 15 Pro Max, ..."
+                          className="w-full rounded-lg border border-slate-200 px-2 py-1 text-[11px]"
+                        />
+                      </td>
+                      <td className="px-3 py-3 space-y-1.5">
+                        <input
+                          type="number"
+                          min={1}
+                          value={r.price || ''}
+                          onChange={(e) => updateRowField(idx, 'price', e.target.value)}
+                          placeholder="Price (₹)"
+                          className="w-full rounded-lg border border-slate-200 px-2 py-1 text-xs font-bold"
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          value={r.stock || ''}
+                          onChange={(e) => updateRowField(idx, 'stock', e.target.value)}
+                          placeholder="Stock"
+                          className="w-full rounded-lg border border-slate-200 px-2 py-1 text-[11px]"
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          value={r.lowStockThreshold || ''}
+                          onChange={(e) => updateRowField(idx, 'lowStockThreshold', e.target.value)}
+                          placeholder="Low threshold"
+                          className="w-full rounded-lg border border-slate-200 px-2 py-1 text-[11px]"
+                        />
+                      </td>
+                      <td className="px-3 py-3 space-y-1.5">
+                        <textarea
+                          rows={2}
+                          value={r.features || ''}
+                          onChange={(e) => updateRowField(idx, 'features', e.target.value)}
+                          placeholder="Features (comma separated)"
+                          className="w-full rounded-lg border border-slate-200 px-2 py-1 text-[11px]"
+                        />
+                        <textarea
+                          rows={2}
+                          value={r.specifications || ''}
+                          onChange={(e) => updateRowField(idx, 'specifications', e.target.value)}
+                          placeholder='{"Hardness":"9H"}'
+                          className="w-full rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-mono"
+                        />
+                      </td>
+                      <td className="px-3 py-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => deleteRow(idx)}
+                          className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-50 bg-transparent border-none cursor-pointer"
+                          title="Remove row"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
 
           <div className="flex justify-end pt-2">
             <button
@@ -665,7 +1127,7 @@ function BulkImportContent() {
           {job.status === 'COMPLETED' && (
             <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-900 space-y-1">
               <div className="flex items-center gap-1.5 font-bold text-sm">
-                <CheckCircle2 className="h-4 w-4" /> Bulk Import Completed
+                <CheckCircle2 className="h-4 w-4" /> Completed bulk import
               </div>
               <div>
                 Brands: <strong>{job.summary?.brandsCreated || 0} created</strong>, <strong>{job.summary?.brandsReused || 0} reused</strong> •
@@ -684,10 +1146,99 @@ function BulkImportContent() {
           )}
         </div>
       )}
+      {addModelModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setAddModelModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl bg-white p-6 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h2 className="text-lg font-bold text-[#102A56] m-0">Add Missing Phone Model</h2>
+              <button
+                type="button"
+                onClick={() => setAddModelModalOpen(false)}
+                className="rounded-lg px-2 py-1 text-slate-500 hover:bg-slate-100 bg-transparent border-none cursor-pointer font-bold"
+              >
+                ×
+              </button>
+            </div>
+            <form onSubmit={handleCreateMissingModel} className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Phone Brand *</label>
+                <select
+                  required
+                  value={newModelForm.brandId}
+                  onChange={(e) => setNewModelForm((prev) => ({ ...prev, brandId: e.target.value }))}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                >
+                  <option value="">Select brand</option>
+                  {catalogMeta.brands.map((b) => (
+                    <option key={b._id} value={b._id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Model Name *</label>
+                <input
+                  required
+                  type="text"
+                  value={newModelForm.name}
+                  onChange={(e) => setNewModelForm((prev) => ({ ...prev, name: e.target.value }))}
+                  placeholder="e.g. iPhone 18 Pro Max"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Phone Model Image (Optional)
+                </label>
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={uploadingModelImg}
+                  onChange={handleModelImageUpload}
+                  className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-[#2563EB] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
+                />
+                {uploadingModelImg && (
+                  <p className="text-[11px] text-[#2563EB] mt-1 mb-0">Uploading image...</p>
+                )}
+                {newModelForm.image && (
+                  <img
+                    src={newModelForm.image}
+                    alt="Model preview"
+                    className="mt-2 w-full h-24 object-contain rounded-xl border border-slate-200 bg-slate-50"
+                  />
+                )}
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setAddModelModalOpen(false)}
+                  className="rounded-full border border-slate-200 bg-white px-5 py-2 text-xs font-semibold text-slate-700 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingNewModel || uploadingModelImg}
+                  className="rounded-full bg-[#2563EB] hover:bg-[#1d4ed8] px-6 py-2 text-xs font-semibold text-white border-none cursor-pointer disabled:opacity-50"
+                >
+                  {savingNewModel ? 'Saving...' : 'Save Model'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
 
 export default function VendorBulkImportPage() {
-  return <VendorShell>{() => <BulkImportContent />}</VendorShell>
+  return <VendorShell>{({ entitlements }) => <BulkImportContent entitlements={entitlements} />}</VendorShell>
 }

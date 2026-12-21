@@ -34,6 +34,16 @@ function TechnicianJobDetailsContent({ params }) {
   const [notes, setNotes] = useState('')
   const [cancelReason, setCancelReason] = useState('')
   const [showCancelBox, setShowCancelBox] = useState(false)
+  const [deliveryOtp, setDeliveryOtp] = useState('')
+  const [resendingOtp, setResendingOtp] = useState(false)
+  const [resendCooldown, setResendCooldown] = useState(0)
+  const [otpMessage, setOtpMessage] = useState('')
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return
+    const t = setTimeout(() => setResendCooldown((c) => c - 1), 1000)
+    return () => clearTimeout(t)
+  }, [resendCooldown])
 
   const [checklist, setChecklist] = useState([
     { id: 1, text: 'Verified phone model & protector SKU', checked: false },
@@ -82,6 +92,30 @@ function TechnicianJobDetailsContent({ params }) {
       return () => clearTimeout(t)
     }
   }, [authLoading, isAuthorized, loadOrder])
+
+  const handleResendCustomerOtp = async () => {
+    if (!order?._id) return
+    setResendingOtp(true)
+    setError('')
+    setOtpMessage('')
+    try {
+      const res = await fetch(`${BACKEND_URL}/delivery/orders/${order._id}/resend-otp`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        throw new Error(json.error || 'Failed to resend delivery OTP')
+      }
+      setResendCooldown(120)
+      setOtpMessage('Delivery OTP resent to customer email.')
+    } catch (err) {
+      setError(err.message || 'Could not resend OTP')
+    } finally {
+      setResendingOtp(false)
+    }
+  }
 
   const runAction = async (endpoint, body = {}) => {
     if (!order?._id) return
@@ -386,14 +420,61 @@ function TechnicianJobDetailsContent({ params }) {
             )}
 
             {stepIndex === 2 && (
-              <button
-                type="button"
-                disabled={updating}
-                onClick={() => runAction('complete', { notes })}
-                className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm border-none cursor-pointer disabled:opacity-50"
-              >
-                {updating ? 'Completing...' : '3. Complete Installation & Deliver ✓'}
-              </button>
+              <div className="space-y-3">
+                {order.customerType !== 'business' && (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-extrabold uppercase tracking-wider text-emerald-900">
+                        Customer Delivery OTP *
+                      </label>
+                      <button
+                        type="button"
+                        disabled={resendingOtp || resendCooldown > 0}
+                        onClick={handleResendCustomerOtp}
+                        className="text-[11px] font-bold text-[#2563EB] hover:underline bg-transparent border-none cursor-pointer disabled:text-slate-400 disabled:no-underline disabled:cursor-not-allowed p-0"
+                      >
+                        {resendingOtp
+                          ? 'Sending...'
+                          : resendCooldown > 0
+                            ? `Resend in ${resendCooldown}s`
+                            : 'Resend OTP to Customer'}
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={deliveryOtp}
+                      onChange={(e) => setDeliveryOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="Enter 6-digit OTP from customer"
+                      className="w-full rounded-xl border border-emerald-300 bg-white px-3 py-2.5 text-center text-base font-extrabold tracking-[0.35em] text-[#102A56] outline-none focus:border-emerald-600"
+                    />
+                    {otpMessage && (
+                      <p className="text-[11px] font-semibold text-emerald-800 m-0">{otpMessage}</p>
+                    )}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  disabled={
+                    updating ||
+                    (order.customerType !== 'business' && deliveryOtp.trim().length !== 6)
+                  }
+                  onClick={() =>
+                    runAction('complete', {
+                      notes,
+                      ...(order.customerType !== 'business' ? { otp: deliveryOtp.trim() } : {}),
+                    })
+                  }
+                  className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm border-none cursor-pointer disabled:opacity-50"
+                >
+                  {updating
+                    ? 'Verifying & Completing...'
+                    : order.customerType !== 'business'
+                      ? '3. Verify OTP & Complete Installation ✓'
+                      : '3. Complete Installation & Deliver ✓'}
+                </button>
+              </div>
             )}
 
             <button

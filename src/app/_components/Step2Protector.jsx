@@ -43,7 +43,17 @@ export function extractProductFeatures(item) {
   }
 
   // 3. Fallbacks if specifications didn't fill at least 4 features
-  if (isFlip) {
+  const isDecorate =
+    String(item.categoryId?._id || item.categoryId || '') === '6b10f01d44e87755d2245207' ||
+    /decorate|kit/i.test(categoryName)
+  if (isDecorate) {
+    if (features.length < 4) {
+      features.push('Precision 3M Back Skin & Camera Lens Ring')
+      features.push('Residue-Free Easy Removal & Scratch Shield')
+      features.push('Custom Designer Finish & Frame Trim')
+      features.push('Certified Doorstep Alignment & Application')
+    }
+  } else if (isFlip) {
     if (features.length < 4) {
       features.push('360° Shockproof Impact & Edge Shield')
       features.push('Built-in Storage Slot for Cards & Cash')
@@ -133,6 +143,10 @@ export default function Step2Protector({
   const [toast, setToast] = useState(null)
   const [quantities, setQuantities] = useState({})
   const [cartQtyDrafts, setCartQtyDrafts] = useState({})
+  const [expandedSpecsIds, setExpandedSpecsIds] = useState({})
+  const [productSearch, setProductSearch] = useState('')
+  const [productSort, setProductSort] = useState('featured')
+  const [inStockOnly, setInStockOnly] = useState(false)
 
   const showToast = useCallback((message, type = 'error') => {
     setToast({ message, type })
@@ -374,8 +388,14 @@ export default function Step2Protector({
           image: primaryImage,
           categoryName:
             item.categoryId?.name ||
-            (isFlip ? 'Flip Cover' : 'Tempered Glass'),
+            (targetCategory === '6b10f01d44e87755d2245207'
+              ? 'Decorate Me Kit'
+              : isFlip
+                ? 'Flip Cover'
+                : 'Tempered Glass'),
           vendorName: item.vendorId?.businessName || item.vendorName || null,
+          vendorLocation:
+            [item.vendorId?.city, item.vendorId?.state].filter(Boolean).join(', ') || null,
           specifications: item.specifications || {},
           features: itemFeatures,
           rating: item.rating || { average: 4.8, count: 0 },
@@ -426,6 +446,12 @@ export default function Step2Protector({
             localStorage.setItem('screencare_selected_protector', JSON.stringify(normalized[0]))
           }
         }
+      } else {
+        onSelectProtector?.(null)
+        if (typeof window !== 'undefined') {
+          localStorage.removeItem('screencare_protector_products')
+          localStorage.removeItem('screencare_selected_protector')
+        }
       }
     } catch (err) {
       console.error('Error fetching accessories for phone:', err)
@@ -468,19 +494,8 @@ export default function Step2Protector({
     try {
       setCartError('')
       setAddingId(productId)
-      const res = await addToCart(productId, qty)
+      await addToCart(productId, qty)
       setAddedFeedback((prev) => ({ ...prev, [productId]: true }))
-
-      const isBusinessOrder =
-        typeof window !== 'undefined' &&
-        localStorage.getItem('screencare_order_type') === 'business'
-      const offerStatus = res?.data?.offerStatus
-      if (!isBusinessOrder && offerStatus?.eligibleProduct && offerStatus?.offerEndedByOthers) {
-        showToast(
-          'Someone else purchased the item before you! The Top-10 free sticker offer has ended.',
-          'error'
-        )
-      }
     } catch (err) {
       if (err?.requiresAuth) return
       const msg = err.message || 'Could not add item to cart'
@@ -545,14 +560,6 @@ export default function Step2Protector({
         <p className="text-base sm:text-lg text-gray-600 font-normal">
           Showing verified compatible accessories fetched directly for your {currentPhoneName}.
         </p>
-        <div className="mt-4 inline-flex items-center gap-2 rounded-xl border border-[#2563EB]/25 bg-[#DBEAFE]/70 px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#102A56]">
-          <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#2563EB] text-[10px] font-bold text-white">
-            ★
-          </span>
-          <span>
-            Buy any Tempered Glass + Flip Cover together and get a FREE Decorate Me Sticker Kit!
-          </span>
-        </div>
       </div>
 
       {/* ── Error Banner ── */}
@@ -603,9 +610,9 @@ export default function Step2Protector({
                   <line x1="12" y1="16" x2="12.01" y2="16" />
                 </svg>
               </div>
-              <h3 className="text-lg font-bold text-gray-900 mb-1">No products found</h3>
+              <h3 className="text-lg font-bold text-gray-900 mb-1">No items available</h3>
               <p className="text-sm text-gray-500 mb-4">
-                No accessories found for this specific category and device.
+                No items are currently available for this phone model and category.
               </p>
               <button
                 type="button"
@@ -618,8 +625,52 @@ export default function Step2Protector({
           )}
 
           {/* Product Cards List */}
+          {!loading && products.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2.5 bg-white rounded-2xl border border-gray-200 p-3 shadow-2xs">
+              <input
+                type="text"
+                value={productSearch}
+                onChange={(e) => setProductSearch(e.target.value)}
+                placeholder="Filter accessories by name or SKU..."
+                className="flex-1 min-w-[180px] rounded-xl border border-gray-200 px-3 py-1.5 text-xs sm:text-sm outline-none focus:border-[#4361EE]"
+              />
+              <select
+                value={productSort}
+                onChange={(e) => setProductSort(e.target.value)}
+                className="rounded-xl border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 cursor-pointer"
+              >
+                <option value="featured">Sort: Featured</option>
+                <option value="price_asc">Price: Low to High</option>
+                <option value="price_desc">Price: High to Low</option>
+              </select>
+              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-700 cursor-pointer px-2">
+                <input
+                  type="checkbox"
+                  checked={inStockOnly}
+                  onChange={(e) => setInStockOnly(e.target.checked)}
+                />
+                In Stock Only
+              </label>
+            </div>
+          )}
+
           {!loading &&
-            products.map((item) => {
+            products
+              .filter((item) => {
+                if (inStockOnly && !item.inStock) return false
+                const q = productSearch.trim().toLowerCase()
+                if (!q) return true
+                return (
+                  String(item.name || '').toLowerCase().includes(q) ||
+                  String(item.sku || '').toLowerCase().includes(q)
+                )
+              })
+              .sort((a, b) => {
+                if (productSort === 'price_asc') return (Number(a.price) || 0) - (Number(b.price) || 0)
+                if (productSort === 'price_desc') return (Number(b.price) || 0) - (Number(a.price) || 0)
+                return 0
+              })
+              .map((item) => {
               const isBusinessOrder = checkoutHref.includes('type=business')
               const stockQty = item.stock?.quantity ?? item.stock?.availableQuantity ?? 50
               const isLowStock = isBusinessOrder
@@ -713,7 +764,29 @@ export default function Step2Protector({
                         <span className="absolute bottom-2 left-2 text-[10px] font-bold text-gray-500 bg-white/90 backdrop-blur-xs px-2 py-0.5 rounded border border-gray-200/60 shadow-2xs">
                           100% Genuine
                         </span>
+                        {Array.isArray(item.images) && item.images.length > 1 && (
+                          <span className="absolute top-2 right-2 text-[10px] font-bold text-[#102A56] bg-white/95 backdrop-blur-xs px-2 py-0.5 rounded-full border border-blue-200 shadow-2xs">
+                            {item.images.length} photos
+                          </span>
+                        )}
                       </div>
+
+                      {/* Vendor Detail Above Rating */}
+                      {item.vendorName && (
+                        <div className="w-full rounded-xl bg-blue-50/80 border border-blue-200/80 px-2.5 py-1.5 text-center mt-0.5">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-[#2563EB]">
+                            Verified Seller
+                          </div>
+                          <div className="text-xs font-extrabold text-[#102A56] truncate" title={item.vendorName}>
+                            {item.vendorName}
+                          </div>
+                          {item.vendorLocation && (
+                            <div className="text-[10px] font-medium text-slate-500 truncate">
+                              {item.vendorLocation}
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       {/* Star Rating & Reviews Link Below Image */}
                       <Link
@@ -765,50 +838,100 @@ export default function Step2Protector({
                         {item.description}
                       </p>
 
-                      {/* ── Key Features with Modern Check Marks ── */}
-                      <div className="mt-3.5 mb-3">
-                        <span className="text-[11px] font-extrabold uppercase tracking-wider text-gray-400 block mb-2">
-                          Key Features & Highlights
-                        </span>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          {featuresList.map((feat, idx) => (
-                            <div
-                              key={idx}
-                              className="flex items-center gap-2.5 bg-gray-50/80 hover:bg-gray-100/70 p-2.5 rounded-xl border border-gray-150 transition-colors"
-                            >
-                              <div className="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0 shadow-2xs">
-                                <svg width="11" height="11" viewBox="0 0 16 16" fill="none">
-                                  <path
-                                    d="M3.5 8.5L6.5 11.5L12.5 5.5"
-                                    stroke="currentColor"
-                                    strokeWidth="2.5"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                  />
-                                </svg>
-                              </div>
-                              <span className="text-xs sm:text-sm font-semibold text-gray-800 leading-tight">
-                                {feat}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
+                      {/* ── Key Features with Modern Check Marks (4 visible initially, View More for rest + specs) ── */}
+                      {(() => {
+                        const productKey = item._id || item.id
+                        const isExpanded = Boolean(expandedSpecsIds[productKey])
+                        const visibleFeatures = isExpanded ? featuresList : featuresList.slice(0, 4)
+                        const hasMoreContent = featuresList.length > 4 || filteredSpecs.length > 0
 
-                      {/* Specifications Pills Strip */}
-                      {filteredSpecs.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5 pt-1">
-                          {filteredSpecs.map(([key, val]) => (
-                            <span
-                              key={key}
-                              className="inline-flex items-center gap-1.5 text-xs font-semibold bg-gray-100/90 text-gray-700 px-2.5 py-1 rounded-lg border border-gray-200/60"
-                            >
-                              <span className="text-gray-400 capitalize">{key}:</span>
-                              <span className="text-gray-900">{String(val)}</span>
-                            </span>
-                          ))}
-                        </div>
-                      )}
+                        return (
+                          <>
+                            <div className="mt-3.5 mb-3">
+                              <span className="text-[11px] font-extrabold uppercase tracking-wider text-gray-400 block mb-2">
+                                Key Features &amp; Highlights
+                              </span>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                {visibleFeatures.map((feat, idx) => (
+                                  <div
+                                    key={idx}
+                                    className="flex items-center gap-2.5 bg-gray-50/80 hover:bg-gray-100/70 p-2.5 rounded-xl border border-gray-150 transition-colors"
+                                  >
+                                    <div className="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0 shadow-2xs">
+                                      <svg width="11" height="11" viewBox="0 0 16 16" fill="none">
+                                        <path
+                                          d="M3.5 8.5L6.5 11.5L12.5 5.5"
+                                          stroke="currentColor"
+                                          strokeWidth="2.5"
+                                          strokeLinecap="round"
+                                          strokeLinejoin="round"
+                                        />
+                                      </svg>
+                                    </div>
+                                    <span className="text-xs sm:text-sm font-semibold text-gray-800 leading-tight">
+                                      {feat}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+
+                            {isExpanded && filteredSpecs.length > 0 && (
+                              <div className="mb-3 pt-1">
+                                <span className="text-[11px] font-extrabold uppercase tracking-wider text-gray-400 block mb-2">
+                                  Specifications
+                                </span>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {filteredSpecs.map(([key, val]) => (
+                                    <span
+                                      key={key}
+                                      className="inline-flex items-center gap-1.5 text-xs font-semibold bg-gray-100/90 text-gray-700 px-2.5 py-1 rounded-lg border border-gray-200/60"
+                                    >
+                                      <span className="text-gray-400 capitalize">{key}:</span>
+                                      <span className="text-gray-900">{String(val)}</span>
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
+                            {hasMoreContent && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  setExpandedSpecsIds((prev) => ({
+                                    ...prev,
+                                    [productKey]: !prev[productKey],
+                                  }))
+                                }}
+                                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#2563EB] hover:text-[#1d4ed8] bg-blue-50/70 hover:bg-blue-100/70 px-3 py-1.5 rounded-lg border border-blue-200/70 cursor-pointer transition-colors"
+                              >
+                                <span>
+                                  {isExpanded
+                                    ? 'View less'
+                                    : `View more${
+                                        featuresList.length > 4 || filteredSpecs.length > 0
+                                          ? ' (features & specifications)'
+                                          : ''
+                                      }`}
+                                </span>
+                                <svg
+                                  width="12"
+                                  height="12"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2.5"
+                                  className={`transition-transform ${isExpanded ? 'rotate-180' : ''}`}
+                                >
+                                  <polyline points="6 9 12 15 18 9" />
+                                </svg>
+                              </button>
+                            )}
+                          </>
+                        )
+                      })()}
                     </div>
                   </div>
 
@@ -1176,6 +1299,41 @@ export default function Step2Protector({
 
               {/* Main Zoom Canvas Area */}
               <div className="relative flex-1 min-h-[320px] sm:min-h-[420px] max-h-[480px] bg-gradient-to-b from-gray-50/60 to-gray-100/40 flex items-center justify-center overflow-hidden p-6 select-none">
+                {Array.isArray(previewProduct.images) && previewProduct.images.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setPreviewImageIndex((prev) =>
+                          prev === 0 ? previewProduct.images.length - 1 : prev - 1
+                        )
+                        setZoomScale(1)
+                      }}
+                      className="absolute left-3 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-white/95 border border-gray-200 shadow-md flex items-center justify-center text-gray-700 hover:bg-gray-100 cursor-pointer"
+                      aria-label="Previous photo"
+                    >
+                      ‹
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setPreviewImageIndex((prev) =>
+                          prev === previewProduct.images.length - 1 ? 0 : prev + 1
+                        )
+                        setZoomScale(1)
+                      }}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-white/95 border border-gray-200 shadow-md flex items-center justify-center text-gray-700 hover:bg-gray-100 cursor-pointer"
+                      aria-label="Next photo"
+                    >
+                      ›
+                    </button>
+                    <span className="absolute top-3 right-4 z-10 rounded-full bg-white/90 border border-gray-200 px-2.5 py-0.5 text-[11px] font-bold text-gray-700 shadow-2xs">
+                      {previewImageIndex + 1} / {previewProduct.images.length}
+                    </span>
+                  </>
+                )}
                 <div
                   onClick={handleToggleZoom}
                   className={`relative w-full h-full max-w-[380px] max-h-[380px] flex items-center justify-center transition-transform duration-200 ease-out ${
