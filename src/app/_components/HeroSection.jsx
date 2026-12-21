@@ -260,8 +260,9 @@ export default function HeroSection() {
                         src={img.src}
                         alt={img.alt}
                         fill
-                        sizes="(max-width: 768px) 100vw, 600px"
-                        className="object-fill"
+                        sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 560px"
+                        quality={70}
+                        className="object-cover"
                         priority={idx === 0}
                       />
                     </div>

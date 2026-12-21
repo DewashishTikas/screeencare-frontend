@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useRef, useEffect, useCallback } from 'react'
+import Image from 'next/image'
 import { motion, AnimatePresence } from 'motion/react'
 import {
   Play,
@@ -385,7 +386,6 @@ export default function ApexGuardVideoPlayer({
           <video
             ref={videoRef}
             src={src}
-            poster={poster}
             playsInline
             preload="metadata"
             onClick={() => {
@@ -437,6 +437,17 @@ export default function ApexGuardVideoPlayer({
             ))}
             Your browser does not support HTML5 video playback.
           </video>
+
+          {poster && !isPlaying && currentTime === 0 && !hasEnded && (
+            <Image
+              src={poster}
+              alt={title}
+              fill
+              sizes="(max-width: 768px) 100vw, 560px"
+              quality={70}
+              className="object-contain bg-[#0c0d10] pointer-events-none"
+            />
+          )}
 
           {/* Subtle Top Ambient Title Pill (fades with controls) */}
           <AnimatePresence>
