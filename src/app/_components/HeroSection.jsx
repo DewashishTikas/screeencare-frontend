@@ -138,7 +138,7 @@ export default function HeroSection() {
             {homeCms?.heroTitle || (
               <>
                 A screen protector,<br />
-                fitted at your doorstep.
+                fitted at your doorstep
               </>
             )}
           </h1>
