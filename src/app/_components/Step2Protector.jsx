@@ -148,25 +148,6 @@ export default function Step2Protector({
   const [productSort, setProductSort] = useState('featured')
   const [inStockOnly, setInStockOnly] = useState(false)
 
-  const filteredProducts = useMemo(() => {
-    const q = productSearch.trim().toLowerCase()
-    const list = products.filter((item) => {
-      if (inStockOnly && !item.inStock) return false
-      if (!q) return true
-      return (
-        String(item.name || '').toLowerCase().includes(q) ||
-        String(item.sku || '').toLowerCase().includes(q)
-      )
-    })
-    if (productSort === 'price_asc') {
-      return [...list].sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0))
-    }
-    if (productSort === 'price_desc') {
-      return [...list].sort((a, b) => (Number(b.price) || 0) - (Number(a.price) || 0))
-    }
-    return list
-  }, [products, productSearch, productSort, inStockOnly])
-
   const showToast = useCallback((message, type = 'error') => {
     setToast({ message, type })
   }, [])
@@ -249,6 +230,25 @@ export default function Step2Protector({
     }
     return []
   })
+
+  const filteredProducts = useMemo(() => {
+    const q = productSearch.trim().toLowerCase()
+    const list = products.filter((item) => {
+      if (inStockOnly && !item.inStock) return false
+      if (!q) return true
+      return (
+        String(item.name || '').toLowerCase().includes(q) ||
+        String(item.sku || '').toLowerCase().includes(q)
+      )
+    })
+    if (productSort === 'price_asc') {
+      return [...list].sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0))
+    }
+    if (productSort === 'price_desc') {
+      return [...list].sort((a, b) => (Number(b.price) || 0) - (Number(a.price) || 0))
+    }
+    return list
+  }, [products, productSearch, productSort, inStockOnly])
 
   const [loading, setLoading] = useState(() => {
     if (typeof window !== 'undefined') {
