@@ -5,6 +5,7 @@ import { motion } from 'motion/react'
 import Image from 'next/image'
 import { useCart } from '../_context/CartContext'
 import { openRazorpayCheckout } from '../_lib/razorpay'
+import { trackGAEvent } from '../_lib/analytics'
 import PaymentOtpModal from './PaymentOtpModal'
 
 export default function Step4ReviewTime({
@@ -259,6 +260,14 @@ export default function Step4ReviewTime({
           throw new Error(verifyJson.error || 'Razorpay payment verification failed')
         }
         razorpayPaymentId = rzpResponse.razorpay_payment_id
+        trackGAEvent('ecommerce_payment_done', {
+          transaction_id: bookingId,
+          payment_id: razorpayPaymentId,
+          value: totalPrice,
+          currency: 'INR',
+          payment_type: 'razorpay',
+          source: 'booking_flow',
+        })
         await refreshCart()
       } else {
         const orderItemsPayload = hasCartItems
@@ -364,10 +373,25 @@ export default function Step4ReviewTime({
         }).catch(() => null)
         const cancelJson = cancelRes ? await cancelRes.json().catch(() => ({})) : {}
         if (cancelJson?.alreadyPaid) {
+          trackGAEvent('ecommerce_payment_done', {
+            transaction_id: bookingId,
+            value: totalPrice,
+            currency: 'INR',
+            payment_type: 'razorpay',
+            source: 'booking_flow',
+          })
           await refreshCart()
           onConfirm()
           return
         }
+        trackGAEvent('ecommerce_payment_cancelled', {
+          transaction_id: createdPaymentOrder.orderNumber || createdPaymentOrder.orderId,
+          value: totalPrice,
+          currency: 'INR',
+          payment_type: 'razorpay',
+          source: 'booking_flow',
+          reason: 'User dismissed Razorpay modal',
+        })
         setPaymentError('Payment was cancelled. Please try again or choose Pay After Installation.')
       } else {
         setPaymentError(err.message || 'Could not complete payment. Please try again.')

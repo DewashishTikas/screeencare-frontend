@@ -1,13 +1,21 @@
 'use client'
 
-import { sendGAEvent } from '@next/third-parties/google'
-
 /**
- * Send a custom Google Analytics 4 event safely when GA is enabled.
+ * Sends a GA4 event via window.gtag (with dataLayer fallback).
+ * Uses beacon transport when supported so events before redirects are not lost.
  */
 export function trackGAEvent(eventName, params = {}) {
-  if (typeof window === 'undefined' || !process.env.NEXT_PUBLIC_GA_ID) return
-  try {
-    sendGAEvent('event', eventName, params)
-  } catch {}
+  if (typeof window === 'undefined' || !eventName) return
+
+  const payload = {
+    transport_type: 'beacon',
+    ...params,
+  }
+
+  if (typeof window.gtag === 'function') {
+    window.gtag('event', eventName, payload)
+  } else {
+    window.dataLayer = window.dataLayer || []
+    window.dataLayer.push(['event', eventName, payload])
+  }
 }

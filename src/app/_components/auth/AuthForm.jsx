@@ -7,6 +7,7 @@ import GoogleButton from '../GoogleButton'
 import { useAuth } from '../../_context/AuthContext'
 import { getVendorPortalUrl } from '../../_lib/vendorRouting'
 import { getAdminPortalUrl } from '../../admin/_lib/adminPaths'
+import { trackGAEvent } from '../../_lib/analytics'
 
 function formatAuthError(payload, fallback) {
   if (!payload) return fallback
@@ -350,6 +351,9 @@ export default function AuthForm({ mode = 'signup' }) {
         const data = await res.json().catch(() => ({}))
 
         if (res.status === 201 || res.status === 200) {
+          trackGAEvent('sign_up', {
+            method: 'email',
+          })
           setSuccessMessage('Account created successfully! Redirecting to login...')
           setTimeout(() => {
             router.push('/login')

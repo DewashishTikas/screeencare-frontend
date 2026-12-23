@@ -8,6 +8,7 @@ import { motion, AnimatePresence } from 'motion/react'
 import { useAuth } from '../_context/AuthContext'
 import { useCart } from '../_context/CartContext'
 import { openRazorpayCheckout } from '../_lib/razorpay'
+import { trackGAEvent } from '../_lib/analytics'
 import PaymentOtpModal from '../_components/PaymentOtpModal'
 import { ALL_INDIA_STATES, INDIA_STATES_CITIES } from '../_lib/indiaLocations'
 
@@ -445,6 +446,16 @@ function CartPageContent() {
           throw new Error(verifyJson.error || 'Payment verification failed')
         }
 
+        trackGAEvent('ecommerce_payment_done', {
+          transaction_id: createdOrderData.orderNumber,
+          payment_id: rzpResponse.razorpay_payment_id,
+          value: createdOrderData.summary?.grandTotal || grandTotal,
+          currency: 'INR',
+          payment_type: 'razorpay',
+          customer_type: customerType,
+          source: 'cart_checkout',
+        })
+
         const confirmedData = {
           orderNumber: createdOrderData.orderNumber,
           orderId: createdOrderData.orderId,
@@ -569,11 +580,28 @@ function CartPageContent() {
         }).catch(() => null)
         const cancelJson = cancelRes ? await cancelRes.json().catch(() => ({})) : {}
         if (cancelJson?.alreadyPaid) {
+          trackGAEvent('ecommerce_payment_done', {
+            transaction_id: createdOrderData.orderNumber,
+            value: createdOrderData.summary?.grandTotal || grandTotal,
+            currency: 'INR',
+            payment_type: 'razorpay',
+            customer_type: customerType,
+            source: 'cart_checkout',
+          })
           router.push(
             `/confirmed?orderNumber=${encodeURIComponent(createdOrderData.orderNumber)}&clearCartType=${encodeURIComponent(customerType)}`
           )
           return
         }
+        trackGAEvent('ecommerce_payment_cancelled', {
+          transaction_id: createdOrderData.orderNumber || createdOrderData.orderId,
+          value: createdOrderData.summary?.grandTotal || grandTotal,
+          currency: 'INR',
+          payment_type: 'razorpay',
+          customer_type: customerType,
+          source: 'cart_checkout',
+          reason: 'User dismissed Razorpay modal',
+        })
         setErrorMsg('Payment was cancelled. Your cart items are still saved.')
       } else {
         setErrorMsg(err.message || 'Could not complete checkout. Please try again.')

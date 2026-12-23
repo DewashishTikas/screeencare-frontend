@@ -10,6 +10,7 @@ import EnterpriseEnquiryModal from '../../pricing/_components/EnterpriseEnquiryM
 import SubscriptionComparisonSection from '../../pricing/_components/SubscriptionComparisonSection'
 import { VENDOR_PLANS } from '../../_lib/pricingConfig'
 import { loadRazorpayScript } from '../../_lib/razorpay'
+import { trackGAEvent } from '../../_lib/analytics'
 import { vendorPath } from '../../_lib/vendorRouting'
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKENDURL || 'http://localhost:4000'
@@ -166,6 +167,15 @@ export default function VendorSubscriptionPage() {
         if (!verifyRes.ok) {
           throw new Error(verifyJson.error || 'Subscription verification failed.')
         }
+        trackGAEvent('vendor_subscription_payment_done', {
+          subscription_id: orderData.subscriptionId,
+          plan_slug: slug,
+          plan_name: plan.displayName || plan.name,
+          billing_cycle: billingCycle,
+          value: billingCycle === 'yearly' ? plan.yearlyPrice : plan.monthlyPrice,
+          currency: 'INR',
+          payment_type: 'mock',
+        })
         redirectToDashboard()
         return
       }
@@ -208,6 +218,16 @@ export default function VendorSubscriptionPage() {
               setProcessingPlan('')
               return
             }
+            trackGAEvent('vendor_subscription_payment_done', {
+              subscription_id: orderData.subscriptionId,
+              payment_id: response?.razorpay_payment_id,
+              plan_slug: slug,
+              plan_name: plan.displayName || plan.name,
+              billing_cycle: billingCycle,
+              value: orderData.amountInPaise ? orderData.amountInPaise / 100 : (billingCycle === 'yearly' ? plan.yearlyPrice : plan.monthlyPrice),
+              currency: orderData.currency || 'INR',
+              payment_type: 'razorpay',
+            })
             setStatusNotice('Subscription activated! Redirecting to your Vendor Dashboard...')
             redirectToDashboard()
           } catch {
@@ -216,7 +236,19 @@ export default function VendorSubscriptionPage() {
           }
         },
         modal: {
-          ondismiss: () => setProcessingPlan(''),
+          ondismiss: () => {
+            trackGAEvent('vendor_subscription_payment_cancelled', {
+              subscription_id: orderData.subscriptionId,
+              plan_slug: slug,
+              plan_name: plan.displayName || plan.name,
+              billing_cycle: billingCycle,
+              value: orderData.amountInPaise ? orderData.amountInPaise / 100 : (billingCycle === 'yearly' ? plan.yearlyPrice : plan.monthlyPrice),
+              currency: orderData.currency || 'INR',
+              payment_type: 'razorpay',
+              reason: 'User dismissed Razorpay modal',
+            })
+            setProcessingPlan('')
+          },
         },
         theme: { color: '#111317' },
       }
